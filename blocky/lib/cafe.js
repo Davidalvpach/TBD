@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mat, rbox, cyl, rng, textTexture } from './common.js';
 
-export function buildCafe(scene) {
+export function buildCafe(scene, { ambient = 1, sunScale = 1 } = {}) {
   const rand = rng(11);
   const set = new THREE.Group(); scene.add(set);
   const W = 6.4, X0 = -3.2, X1 = 3.2, ZB = -2.4, ZF = 6.5, H = 4.4;
@@ -218,12 +218,12 @@ export function buildCafe(scene) {
     // power: 1 = lights on, 0 = blackout
     setPower(v) {
       lamps.forEach(l => { l.light.intensity = 6 * v; l.bulb.material.emissiveIntensity = 2 * v; });
-      hemi.intensity = 0.04 + 1.06 * v; fill.intensity = 0.8 * v;
+      hemi.intensity = (0.04 + 1.06 * v) * ambient; fill.intensity = 0.8 * v * ambient;
     },
     // blinds: 0 = closed, 1 = open
     setBlinds(open) {
       blinds.forEach(s => { s.rotation.z = open * 1.3; });
-      sun.intensity = 0.25 + 2.0 * open;
+      sun.intensity = (0.25 + 2.0 * open) * sunScale;
     },
   };
   api.setPower(1); api.setBlinds(0.55);

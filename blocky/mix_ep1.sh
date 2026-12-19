@@ -10,5 +10,5 @@ for i in "${!STARTS[@]}"; do
   inputs+=(-i "$f"); filt+="[$n:a]loudnorm=I=-16:TP=-2,aresample=44100,adelay=${ms}|${ms}[v$n];"; mixin+="[v$n]"; n=$((n+1))
 done
 filt+="${mixin}amix=inputs=$((n-1)):normalize=0:duration=first,alimiter=limit=0.95[a]"
-ffmpeg -v error -y "${inputs[@]}" -filter_complex "$filt" -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 192k -shortest episodio1-lo-de-siempre.mp4
+ffmpeg -v error -y "${inputs[@]}" -filter_complex "$filt" -map 0:v -map "[a]" -vf "vignette=PI/4.5" -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest episodio1-lo-de-siempre.mp4
 echo "voces: $((n-2))"

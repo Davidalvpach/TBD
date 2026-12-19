@@ -20,18 +20,24 @@ import { starCookie, cocoaMug, cakeSlice, milkshake } from './lib/props.js';
 import { clamp, lerp, ease, easeOutBack, seg, spring, pulse, textTexture } from './lib/common.js';
 
 const W = 720, H = 1280;
+const STYLE = Object.assign({ ambient: 0.38, sun: 0.55, key: 7, fogNear: 4.8, fogFar: 15, exposure: 1.1, fovScale: 0.9 }, JSON.parse(new URLSearchParams(location.search).get('style') || '{}'));
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H); renderer.setPixelRatio(1);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = STYLE.exposure;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1a1410);
-const cafe = buildCafe(scene);
+const cafe = buildCafe(scene, { ambient: STYLE.ambient, sunScale: STYLE.sun });
+scene.fog = new THREE.Fog(0x1a1410, STYLE.fogNear, STYLE.fogFar);
 const camera = new THREE.PerspectiveCamera(40, W / H, 0.05, 60);
 scene.add(camera);
+// moody "close-up" look: low ambient, background falling into shadow, soft key light riding with the camera
+const keyLight = new THREE.PointLight(0xfff0dc, 0, 0, 2);
+keyLight.position.set(0.55, 0.5, 0); camera.add(keyLight);
+{ const setP = cafe.setPower; cafe.setPower = v => { setP(v); keyLight.intensity = STYLE.key * v; }; }
 const TOP = cafe.counterTopY;
 
 // ---------------- cast ----------------
@@ -107,7 +113,7 @@ function showTitle(text, t, a, b) {
 export const DURATION = 77;
 
 // ---------------- helpers ----------------
-function cam(px, py, pz, lx, ly, lz, fov = 40) { camera.position.set(px, py, pz); camera.lookAt(lx, ly, lz); if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } }
+function cam(px, py, pz, lx, ly, lz, fov = 40) { fov *= STYLE.fovScale; camera.position.set(px, py, pz); camera.lookAt(lx, ly, lz); if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } }
 const inWin = (t, a, b) => t >= a && t < b;
 // lip flap during a voice line
 function talk(c, t, a, b, type = 'smile', base = 0.2) {
