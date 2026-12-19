@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+// Café Blocky – Episodio 1 «Lo de siempre» (77 s). Timings match episodios/ep01-guion-voces.md.
+import * as THREE from 'three';
+import { createCharacter } from './lib/character.js';
+import { buildCafe } from './lib/cafe.js';
+import { starCookie, cocoaMug, cakeSlice, milkshake } from './lib/props.js';
+import { clamp, lerp, ease, easeOutBack, seg, spring, pulse, textTexture } from './lib/common.js';
+
+const W = 720, H = 1280;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1410);
+const cafe = buildCafe(scene);
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.05, 60);
+scene.add(camera);
+const TOP = cafe.counterTopY;
+
+// ---------------- cast ----------------
+const blocky = createCharacter({ antenna: true, apron: 0x8a5634 });
+scene.add(blocky.root);
+const glowFill = new THREE.PointLight(0xcfe9ff, 0, 3.2, 1.5); scene.add(glowFill);
+
+const mini = createCharacter({ color: 0x7ed957, accent: 0xeaffd8, scale: 0.45 });
+mini.root.position.set(-1.2, 0.9, 0.62); scene.add(mini.root);
+{
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 28), new THREE.MeshStandardMaterial({ color: 0xff9f43, roughness: 0.5 }));
+  seat.position.set(-1.2, 0.86, 0.62); seat.castShadow = true; scene.add(seat);
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.84, 10), new THREE.MeshStandardMaterial({ color: 0x8a5634 }));
+  leg.position.set(-1.2, 0.42, 0.62); scene.add(leg);
+}
+const giantCup = cafe.makeCup(0.32, 0.55, 0x7ab8ff);
+giantCup.userData.coffee.visible = true; giantCup.rotation.y = -2.2; scene.add(giantCup);
+
+const grande = createCharacter({ color: 0x9b6bff, accent: 0xf0e6ff, scale: 1.45 });
+grande.root.position.set(2.15, 0, 1.55); grande.root.rotation.y = -0.7; scene.add(grande.root);
+const tinyCup = cafe.makeCup(0.05, 0.08, 0xff6b8a);
+tinyCup.userData.coffee.visible = true; tinyCup.position.set(0, -0.6, 0.2); grande.armR.add(tinyCup);
+
+const gris = createCharacter({ color: 0x9aa0a8, accent: 0xd5d9de, scale: 1.1, legLen: 0.8, torsoH: 0.78, browStyle: 'stern', hat: { color: 0x3d3f46 }, chestPanel: false, cheeks: false });
+scene.add(gris.root);
+const GRIS_SPOT = new THREE.Vector3(-0.3, 0, 0.8);
+const hatRest = gris.hat.position.clone();
+
+const queue = [
+  createCharacter({ color: 0xff6b8a, accent: 0xffe3ea, scale: 0.85 }),
+  createCharacter({ color: 0x4ab3d8, accent: 0xe0f6ff, scale: 0.95 }),
+  createCharacter({ color: 0xffc83d, accent: 0xfff6d6, scale: 0.8 }),
+];
+const QUEUE_SPOTS = [new THREE.Vector3(-0.45, 0, 2.05), new THREE.Vector3(-0.15, 0, 3.15), new THREE.Vector3(-0.5, 0, 4.2)];
+const QUEUE_IN = [25.3, 27.8, 30.2];
+queue.forEach(q => scene.add(q.root));
+
+// ---------------- props ----------------
+const offerCoffee = cafe.makeCup(0.09, 0.15, 0xffffff); offerCoffee.userData.coffee.visible = true;
+const offerCake = cakeSlice(), offerShake = milkshake();
+const handProps = [offerCoffee, offerCake, offerShake];
+handProps.forEach(p => { p.position.set(0, -0.68, 0.05); blocky.armR.add(p); });
+const mug = cocoaMug(); scene.add(mug);
+const mugStar = mug.userData.star;
+const heldStars = [starCookie(0.14), starCookie(0.14)];
+heldStars[0].position.set(0, -0.72, 0.1); blocky.armL.add(heldStars[0]);
+heldStars[1].position.set(0, -0.72, 0.1); blocky.armR.add(heldStars[1]);
+const stoveLight = new THREE.PointLight(0xff8a3a, 0, 3.5, 1.6);
+stoveLight.position.set(-1.55, 1.5, -1.8); scene.add(stoveLight);
+const mugLight = new THREE.PointLight(0xffc58a, 0, 1.6, 1.5); scene.add(mugLight);
+const cocoaSteam = [];
+for (let i = 0; i < 6; i++) {
+  const p = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false }));
+  p.visible = false; scene.add(p); cocoaSteam.push(p);
+}
+
+// ---------------- on-screen text (attached to the camera) ----------------
+function screenSprite(y, w, aspect) {
+  const m = new THREE.SpriteMaterial({ transparent: true, depthTest: false, toneMapped: false });
+  const s = new THREE.Sprite(m); s.position.set(0, y, -2); s.scale.set(w, w * aspect, 1); s.renderOrder = 20; s.visible = false;
+  camera.add(s); return s;
+}
+const titleSprite = screenSprite(0.42, 0.72, 300 / 1024);
+const texCache = {};
+const titleTex = s => texCache[s] ??= textTexture(s, { w: 1024, h: 300, color: '#ffffff', stroke: '#ff7a1a', font: 'bold 150px "DejaVu Sans", Arial, sans-serif', padding: 40 });
+function showTitle(text, t, a, b) {
+  if (t < a || t > b) return;
+  titleSprite.visible = true; titleSprite.material.map = titleTex(text); titleSprite.material.needsUpdate = true;
+  const k = easeOutBack(seg(t, a, a + 0.4)), out = 1 - seg(t, b - 0.3, b);
+  titleSprite.scale.set(0.72 * k, 0.72 * 300 / 1024 * k, 1); titleSprite.material.opacity = out;
+}
+
+export const DURATION = 77;
+
+// ---------------- helpers ----------------
+function cam(px, py, pz, lx, ly, lz, fov = 40) { camera.position.set(px, py, pz); camera.lookAt(lx, ly, lz); if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } }
+const inWin = (t, a, b) => t >= a && t < b;
+// lip flap during a voice line
+function talk(c, t, a, b, type = 'smile', base = 0.2) {
+  if (!inWin(t, a, b)) return false;
+  const o = 0.5 + 0.5 * Math.sin((t - a) * 19) * Math.sin((t - a) * 7.3 + 1);
+  if (type === 'flat') c.setMouth(o > 0.55 ? 'o' : 'flat', 0); else c.setMouth(type, base + o * 0.7);
+  return true;
+}
+function blinkAt(c, t, times) { times.forEach(tb => { const b = seg(t, tb, tb + 0.18); if (b > 0 && b < 1) c.blink(Math.sin(b * Math.PI)); }); }
+function walkTo(c, t, t0, t1, from, to, rate = 8) {
+  const p = ease(seg(t, t0, t1));
+  c.root.position.lerpVectors(from, to, p);
+  if (t > t0 && t < t1) c.walk((t - t0) * rate, 0.5 * Math.min(1, (t - t0) * 3, (t1 - t) * 3));
+  return p;
+}
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// blackout state, shared by the hook (0–3 s) and the story (39.6–66 s)
+function darkness(glow) {
+  cafe.setPower(0); cafe.setBlinds(0);
+  blocky.setGlow(glow);
+  const hp = new THREE.Vector3(); blocky.antennaKnob.getWorldPosition(hp);
+  glowFill.position.set(hp.x, hp.y - 0.25, hp.z + 0.75); glowFill.intensity = glow * 2.2;
+}
+
+function update(t) {
+  // ---------- reset ----------
+  [blocky, mini, grande, gris, ...queue].forEach(c => c.reset());
+  titleSprite.visible = false;
+  cafe.setPower(1); cafe.setBlinds(0.55);
+  cafe.machine.position.set(1.35, TOP, -0.4); cafe.machine.rotation.set(0, 0, 0);
+  cafe.gauge.userData.needle.rotation.z = 1.0;
+  cafe.steam.forEach(p => p.visible = false);
+  cafe.warn.material.emissiveIntensity = 0; cafe.warnLight.intensity = 0;
+  cafe.stove.userData.ring.material.emissiveIntensity = 0; stoveLight.intensity = 0;
+  cafe.doorHinge.rotation.y = 0; cafe.bell.rotation.x = 0;
+  blocky.setGlow(0); glowFill.intensity = 0;
+  blocky.root.position.set(0, 0, -1.15); blocky.root.rotation.y = 0;
+  handProps.forEach(p => p.visible = false); heldStars.forEach(s => s.visible = false);
+  mug.visible = false; mugStar.scale.setScalar(1); mugLight.intensity = 0; cocoaSteam.forEach(p => p.visible = false);
+  gris.hat.position.copy(hatRest); gris.hat.rotation.set(0, 0, 0); gris.mouth.scale.setScalar(1);
+  mini.root.rotation.y = Math.PI;
+  giantCup.position.set(-1.2, TOP, -0.05);
+
+  // ---------- where people are ----------
+  // Señor Gris: outside until 17 s, then at the counter (except in the 0–3 s hook, where he waits off to the side)
+  if (t < 3) { gris.root.position.set(-1.3, 0, 1.1); gris.root.rotation.y = Math.PI; }
+  else if (t < 17.2) gris.root.position.set(-6, 0, 1.3);
+  else if (t < 20) {
+    const p = walkTo(gris, t, 17.3, 19.8, V(-3.7, 0, 1.35), GRIS_SPOT, 7);
+    gris.root.rotation.y = lerp(Math.PI / 2, Math.PI, ease(seg(t, 19.0, 19.9)));
+  } else { gris.root.position.copy(GRIS_SPOT); gris.root.rotation.y = Math.PI; }
+  // queue walks in during the offers and stays
+  queue.forEach((q, i) => {
+    if (t < QUEUE_IN[i] || t < 3) { q.root.position.set(0, 0, 12); return; }
+    walkTo(q, t, QUEUE_IN[i], QUEUE_IN[i] + 2.2, V(QUEUE_SPOTS[i].x + 0.8, 0, 7.5), QUEUE_SPOTS[i]);
+    q.root.rotation.y = Math.PI;
+    if (t > QUEUE_IN[i] + 2.4 && t < 34) { // impatient: tapping / looking at the "watch"
+      q.armL.rotation.x = -1.1; q.armL.rotation.z = 0.5; q.head.rotation.x = 0.25;
+      q.body.position.y = Math.abs(Math.sin(t * 7 + i)) * 0.02;
+      q.setMouth('flat', 0);
+    }
+  });
+  if (t < 3) queue.forEach(q => q.root.position.set(0, 0, 12));
+
+  // ambient idles & blinks
+  const idle = (c, ph) => { c.body.position.y += Math.sin(t * 3 + ph) * 0.012; c.head.rotation.z += Math.sin(t * 1.3 + ph) * 0.03; };
+  idle(mini, 1); idle(grande, 2);
+  blinkAt(blocky, t, [5.1, 8.3, 12.2, 15.7, 20.4, 26.1, 31.4, 45.2, 49.8, 55.1, 64.7, 70.2]);
+  blinkAt(mini, t, [4.6, 10.1, 15.2, 35.5, 69.6]);
+  blinkAt(grande, t, [6.3, 11.8, 18.8, 70.9]);
+  blinkAt(gris, t, [21.9, 25.9, 30.8, 57.3, 61.0]);
+
+  // =============== 0–3  HOOK: dark café, glowing antenna ===============
+  if (t < 3) {
+    darkness(1 + Math.sin(t * 5) * 0.06);
+    blocky.surprise(0.6); blocky.look(0, 0);
+    if (!talk(blocky, t, 0.3, 3.0, 'o', 0)) blocky.setMouth('wavy', 0);
+    blocky.body.position.y = Math.sin(t * 22) * 0.004; // trembling
+    cam(0.25, 2.05, lerp(1.7, 1.25, ease(seg(t, 0, 3))), 0, 1.9, -1.15);
+    return;
+  }
+
+  // =============== 3–9  "ESA MAÑANA…" establishing ===============
+  showTitle('ESA MAÑANA…', t, 3.5, 6.2);
+  if (t < 9) {
+    const w = ease(seg(t, 3.3, 3.8)) * (1 - ease(seg(t, 7.6, 8.1)));
+    blocky.armR.rotation.x = -1.25 * w;
+    blocky.armR.rotation.z = (0.25 + Math.sin(t * 6) * 0.3) * w;
+    blocky.armR.rotation.y = Math.cos(t * 6) * 0.3 * w;
+    blocky.head.rotation.x = 0.15 * w; blocky.setMouth('smile', 0.25);
+    blocky.antenna.rotation.z = Math.sin(t * 6) * 0.08 * w;
+    if (t > 8) { blocky.armL.rotation.z = -2.2 * pulse(t, 8.0, 9.0); blocky.setMouth('smile', 0.7); } // little wave to camera
+    const p = ease(seg(t, 3, 9));
+    cam(0, lerp(2.5, 2.2, p), lerp(8.8, 6.6, p), 0, 1.75, -0.6);
+    return;
+  }
+
+  // =============== 9–13  Mini: "¡Un café ENORME!" ===============
+  if (t < 13) {
+    // Blocky slides over and pushes the giant cup across the counter
+    blocky.root.position.x = lerp(0, -0.85, ease(seg(t, 9.0, 9.8)));
+    blocky.root.rotation.y = -0.2;
+    const push = ease(seg(t, 10.6, 11.3));
+    giantCup.position.z = lerp(-0.75, -0.05, push);
+    blocky.armL.rotation.x = blocky.armR.rotation.x = -1.2 * pulse(t, 10.4, 11.6);
+    blocky.setMouth('smile', 0.4); blocky.look(-0.3, -0.4);
+    mini.root.rotation.y = lerp(Math.PI, 0.35, ease(seg(t, 11.3, 11.7)));
+    talk(mini, t, 9.5, 11.0, 'smile', 0.3);
+    const cheer = ease(seg(t, 11.4, 11.8));
+    mini.armL.rotation.z = -2.4 * cheer + Math.sin(t * 9) * 0.2 * cheer;
+    mini.armR.rotation.z = 2.4 * cheer - Math.sin(t * 9) * 0.2 * cheer;
+    mini.body.position.y = Math.abs(Math.sin(t * 6)) * 0.12 * cheer;
+    if (t > 11) mini.setMouth('smile', 1);
+    const p = ease(seg(t, 9, 13));
+    cam(lerp(-0.55, -0.8, p), 1.75, lerp(3.6, 3.1, p), -1.05, 1.45, -0.3);
+    return;
+  }
+  if (t > 17) giantCup.position.set(-2.0, TOP, -0.35);
+  if (t < 46) { if (t <= 17) giantCup.position.z = -0.05; mini.root.rotation.y = 0.35; mini.setMouth('smile', 0.2); }
+
+  // =============== 13–17  Grandullón: "Uno chiquitito, por favor." ===============
+  if (t < 17) {
+    talk(grande, t, 13.5, 15.5, 'smile', 0.05);
+    const lift = ease(seg(t, 15.4, 16.1)) * (1 - ease(seg(t, 16.6, 17)));
+    grande.armR.rotation.x = -2.1 * lift; grande.armR.rotation.z = -0.45 * lift;
+    grande.head.rotation.x = -0.12 * lift;
+    if (lift > 0.8) { grande.blink(0.8); grande.setMouth('o', 0); }
+    const p = ease(seg(t, 13, 17));
+    cam(lerp(0.7, 0.9, p), 2.5, lerp(6.4, 5.9, p), 2.0, 2.15, 1.5);
+    return;
+  }
+
+  // =============== 17–24.3  Señor Gris enters: "Lo de siempre." ===============
+  const doorOpen = ease(seg(t, 17.0, 17.5)) * (1 - ease(seg(t, 18.6, 19.2)));
+  cafe.doorHinge.rotation.y = doorOpen * 1.3;
+  cafe.bell.rotation.x = spring(t, 17.05, 0.6, 18, 3);
+  if (t < 24.3) {
+    blocky.root.rotation.y = lerp(0, -0.35, ease(seg(t, 17.2, 17.7)));
+    blocky.surprise(ease(seg(t, 17.3, 17.6))); blocky.setMouth('o', 0.2);
+    blocky.look(-0.5, 0);
+    mini.root.rotation.y = lerp(0.35, -1.0, ease(seg(t, 17.3, 17.8))); mini.setMouth('o', 0);
+    grande.root.rotation.y = lerp(-0.7, -1.4, ease(seg(t, 17.4, 18))); grande.setMouth('o', 0);
+    talk(gris, t, 21.0, 22.5, 'flat');
+    if (t > 22.5) { blocky.surprise(0.5); blocky.head.rotation.z = 0.15 * ease(seg(t, 22.6, 23)); }
+    talk(blocky, t, 22.8, 24.3, 'o', 0.1);
+    if (t < 20.5) { const p = ease(seg(t, 17, 20.5)); cam(lerp(1.6, 1.3, p), 2.2, lerp(5.6, 5.0, p), lerp(-2.4, -0.4, ease(seg(t, 17.5, 20))), 1.6, 0.9); }
+    else { const p = ease(seg(t, 20.5, 24.3)); cam(-1.55, 2.45, lerp(-1.7, -1.55, p), -0.3, 2.25, 0.8, lerp(50, 44, p)); }
+    return;
+  }
+  if (t < 66) { mini.root.rotation.y = -1.0; grande.root.rotation.y = -1.4; }
+
+  // =============== 24.3–34.5  the offers & the growing queue ===============
+  if (t < 34.5) {
+    const offers = [[24.5, 27.0, 24.8, 26.3], [27.0, 29.5, 27.3, 28.5], [29.5, 32.0, 29.8, 31.5]];
+    let k = -1; offers.forEach(([a, b], i) => { if (inWin(t, a, b)) k = i; });
+    const nerv = seg(t, 24.5, 32);
+    blocky.root.rotation.y = -0.25;
+    blocky.sweat.visible = nerv > 0.35; blocky.sweat.position.y = 0.66 - ((t * 0.6) % 0.25);
+    if (k >= 0) {
+      const [a, b, va, vb] = offers[k];
+      handProps[k].visible = true;
+      const ext = ease(seg(t, a, a + 0.35)) * (1 - ease(seg(t, b - 0.3, b)));
+      blocky.armR.rotation.x = -1.35 * ext; blocky.armR.rotation.z = -0.25 * ext;
+      handProps[k].rotation.x = 1.35 * ext;
+      if (!talk(blocky, t, va, vb, 'smile', 0.15 + nerv * 0.2)) blocky.setMouth(nerv > 0.5 ? 'wavy' : 'smile', 0.3);
+      blocky.surprise(nerv * 0.6);
+      // Gris shakes his head "no"
+      const shake = pulse(t, a + 1.25, b - 0.1);
+      gris.head.rotation.y = Math.sin((t - a - 1.25) * 14) * 0.35 * shake;
+      // camera: Blocky offering (front), then Gris refusing (over the counter)
+      if (t < a + 1.25) cam(1.0, 2.1, 1.9, -0.1, 1.75, -0.7, 50);
+      else cam(-1.55, 2.45, -1.6, -0.3, 2.2, 0.8, 46);
+      return;
+    }
+    // 32–34.5 narrator: "Y la fila crecía… y crecía…"
+    blocky.setMouth('wavy', 0); blocky.surprise(0.8); blocky.sweat.visible = true;
+    const p = ease(seg(t, 32, 34.5));
+    cam(-1.9, lerp(2.9, 3.4, p), -1.9, -0.3, 1.6, lerp(1.6, 2.6, p), lerp(52, 62, p));
+    return;
+  }
+
+  // =============== 34.5–39.6  the coffee machine goes wild ===============
+  if (t < 39.6) {
+    const s = seg(t, 34.5, 39.6) ** 2;
+    cafe.machine.position.x = 1.35 + Math.sin(t * 61) * 0.05 * s;
+    cafe.machine.position.y = TOP + Math.abs(Math.sin(t * 47)) * 0.08 * s;
+    cafe.machine.rotation.z = Math.sin(t * 53) * 0.05 * s;
+    cafe.gauge.userData.needle.rotation.z = lerp(1.0, -1.5, s) + Math.sin(t * 40) * 0.1 * s;
+    blocky.root.rotation.y = lerp(-0.25, 0.55, ease(seg(t, 34.5, 34.9)));
+    blocky.root.position.x = lerp(0, 0.55, ease(seg(t, 34.6, 35.3)));
+    blocky.surprise(1); blocky.sweat.visible = true; blocky.sweat.position.y = 0.66 - ((t * 0.6) % 0.25);
+    if (!talk(blocky, t, 36.5, 39.3, 'o', 0.2)) blocky.setMouth('wavy', 0);
+    const hug = ease(seg(t, 35.2, 35.6));
+    blocky.armL.rotation.x = blocky.armR.rotation.x = -1.4 * hug;
+    blocky.armL.rotation.z = 0.35 * hug; blocky.armR.rotation.z = -0.35 * hug;
+    blocky.body.position.x = Math.sin(t * 61) * 0.02 * hug;
+    cafe.steam.forEach((p, i) => {
+      const birth = 35.3 + i * 0.3, age = t - birth;
+      if (age < 0 || age > 1.6) return;
+      p.visible = true;
+      p.position.set(1.35 + (p.userData.seed - 0.5) * 0.7 + Math.sin(age * 3 + i) * 0.1, TOP + 0.9 + age * 1.1, -0.4 + (p.userData.seed - 0.3) * 0.4);
+      p.scale.setScalar(0.6 + age * 1.6); p.material.opacity = 0.75 * (1 - age / 1.6);
+    });
+    const p = ease(seg(t, 34.5, 39.6));
+    cam(lerp(0.55, 0.75, p) + Math.sin(t * 70) * 0.012 * p, 2.3, lerp(2.6, 2.1, p), 0.95, 1.65, -0.75);
+    return;
+  }
+
+  // =============== 39.6–46  PUM → darkness → "…Tengo una idea." ===============
+  if (t < 66) {
+    const glow = ease(seg(t, 42.5, 43.0)) * (1 + Math.sin(t * 5) * 0.05);
+    darkness(glow);
+    if (t < 39.8) cafe.setPower(pulse(t, 39.6, 39.8) * 3);
+    cafe.machine.rotation.z = 0.06; cafe.gauge.userData.needle.rotation.z = -1.5;
+  }
+  if (t < 46) {
+    blocky.root.position.x = 0.4; blocky.root.rotation.y = lerp(0.55, 0, ease(seg(t, 42.6, 43.2)));
+    blocky.antenna.rotation.z = spring(t, 42.5, 0.25, 10, 3);
+    blocky.surprise(0.7); blocky.setMouth('o', 0);
+    if (t > 43.6) { blocky.surprise(0.1); blocky.look(0.3, 0.3); blocky.setMouth('smile', 0.15); blocky.head.rotation.z = -0.1; }
+    talk(blocky, t, 43.8, 45.5, 'smile', 0.15);
+    const p = ease(seg(t, 42.5, 46));
+    cam(lerp(1.1, 0.95, p), 2.1, lerp(1.6, 1.0, p), 0.35, 1.95, -1.15);
+    return;
+  }
+
+  // =============== 46–56  hot chocolate in the dark ===============
+  if (t < 56) {
+    const toStove = V(-1.55, 0, -1.45), home = V(-0.3, 0, -1.15), from = V(0.4, 0, -1.15);
+    if (t < 47.6) {
+      walkTo(blocky, t, 46.0, 47.6, from, toStove, 9);
+      blocky.root.rotation.y = lerp(0, -Math.PI / 2, ease(seg(t, 46.0, 46.4))) + lerp(0, -Math.PI / 2, ease(seg(t, 47.2, 47.6)));
+    } else if (t < 51.0) {
+      blocky.root.position.copy(toStove); blocky.root.rotation.y = Math.PI;
+      blocky.armR.rotation.x = -1.0; blocky.armR.rotation.z = Math.sin(t * 7) * 0.3; blocky.armR.rotation.y = Math.cos(t * 7) * 0.3;
+    } else {
+      walkTo(blocky, t, 51.0, 52.4, toStove, home, 9);
+      blocky.root.rotation.y = lerp(Math.PI, 0, ease(seg(t, 51.0, 51.5)));
+    }
+    // stove heats up
+    const heat = ease(seg(t, 47.4, 48.2)) * (1 - ease(seg(t, 51.0, 51.6)));
+    cafe.stove.userData.ring.material.emissiveIntensity = heat * 2.5; stoveLight.intensity = heat * 3.5;
+    // mug: in Blocky's hand on the way back, then on the counter
+    if (t > 51.0) {
+      mug.visible = true;
+      if (t < 53.4) {
+        const hp = new THREE.Vector3(); blocky.armR.userData.hand.getWorldPosition(hp);
+        const ext = ease(seg(t, 52.5, 53.3));
+        blocky.armR.rotation.x = -0.5 - 0.9 * ext;
+        blocky.armR.updateWorldMatrix(true, true); blocky.armR.userData.hand.getWorldPosition(hp);
+        mug.position.set(hp.x, hp.y - 0.08, hp.z + 0.05); mug.rotation.set(0, -1.2, 0);
+      } else { mug.position.set(-0.3, TOP, 0.12); mug.rotation.set(0, -1.2, 0); blocky.armR.rotation.x = -1.4 * (1 - ease(seg(t, 53.4, 53.9))); }
+    }
+    mugStar.scale.setScalar(t < 54 ? 0.001 : easeOutBack(seg(t, 54, 54.5)));
+    if (t > 54) { blocky.setMouth('smile', 0.35); blocky.look(-0.2, -0.3); }
+    if (t < 51) cam(0.9, 2.75, 0.2, -1.5, 1.45, -1.9, 52);
+    else { const p = ease(seg(t, 51, 56)); cam(lerp(1.75, 1.6, p), lerp(1.85, 1.75, p), lerp(1.1, 0.95, p), -0.25, lerp(1.5, 1.35, p), 0.1, 44); }
+  }
+  // cocoa steam while the mug is out
+  if (t > 51 && t < 66) { mugLight.position.set(mug.position.x + 0.35, mug.position.y + 0.45, mug.position.z + 0.45); mugLight.intensity = 1.6; }
+  if (t > 51 && t < 58) cocoaSteam.forEach((p, i) => {
+    const age = ((t - 51) + i * 0.4) % 2.4;
+    p.visible = true; p.position.set(mug.position.x + Math.sin(age * 3 + i) * 0.04, mug.position.y + 0.35 + age * 0.35, mug.position.z);
+    p.scale.setScalar(1 + age * 1.5); p.material.opacity = 0.5 * (1 - age / 2.4);
+  });
+  if (t < 56) return;
+
+  // =============== 56–66  the twist ===============
+  if (t < 66) {
+    mug.visible = true; mug.position.set(-0.3, TOP, 0.12); mug.rotation.set(0, -1.2, 0);
+    blocky.root.position.set(-0.3, 0, -1.15); blocky.setMouth('smile', 0.2); blocky.look(0, 0.2);
+    gris.head.rotation.x = 0.28 * (1 - ease(seg(t, 61.4, 62.2))); // looks down at the star, then up
+    gris.look(0, -0.6 * (1 - ease(seg(t, 61.4, 62.2))));
+    const soften = ease(seg(t, 57.5, 59));
+    gris.brows.forEach(b => { b.rotation.z = b.userData.side * lerp(0.3, -0.18, soften); b.position.y = lerp(0.18, 0.21, soften); });
+    talk(gris, t, 58.5, 61.5, 'flat');
+    // hat off
+    const off = ease(seg(t, 61.5, 62.4));
+    gris.armR.rotation.x = -1.3 * off; gris.armR.rotation.z = -0.35 * off;
+    gris.hat.position.set(hatRest.x, lerp(hatRest.y, -0.95, off), lerp(hatRest.z, 0.62, off));
+    gris.hat.rotation.x = -1.2 * off;
+    // first smile
+    if (t > 62.3) {
+      const sm = ease(seg(t, 62.3, 62.9));
+      if (!talk(gris, t, 62.5, 65.0, 'smile', 0.05)) gris.setMouth('smile', 0.1 * sm);
+      gris.mouth.scale.setScalar(0.4 + 0.6 * sm);
+    }
+    if (t > 63) { blocky.setMouth('smile', 0.6); }
+    if (t < 62.3) { const p = ease(seg(t, 56, 62.3)); cam(-1.55, lerp(2.3, 2.45, p), lerp(-1.75, -1.55, p), -0.3, lerp(1.75, 2.2, p), 0.8, lerp(52, 44, p)); }
+    else { const p = ease(seg(t, 62.3, 66)); cam(-1.5, 2.45, lerp(-1.55, -1.3, p), -0.3, 2.3, 0.8, lerp(44, 38, p)); }
+    return;
+  }
+  gris.mouth.scale.setScalar(1);
+
+  // =============== 66–72  stars for everyone, the sun comes back ===============
+  mug.visible = true; mug.position.set(-0.3, TOP, 0.12); mug.rotation.set(0, -1.2, 0);
+  gris.hat.position.set(hatRest.x, -0.95, 0.62); gris.hat.rotation.x = -1.2; gris.armR.rotation.x = -1.3; gris.armR.rotation.z = -0.35;
+  gris.setMouth('smile', 0.2);
+  if (t < 72) {
+    const sunUp = ease(seg(t, 66.0, 67.0)); cafe.setPower(0.65 * sunUp); cafe.setBlinds(sunUp);
+    blocky.root.position.set(-0.3, 0, -1.15);
+    heldStars.forEach(s => s.visible = t > 67.2);
+    const up = ease(seg(t, 67.2, 67.6));
+    blocky.armL.rotation.z = -2.3 * up; blocky.armR.rotation.z = 2.3 * up; blocky.setMouth('smile', 0.9);
+    blocky.body.position.y = Math.abs(Math.sin((t - 67.2) * 6)) * 0.1 * up;
+    const party = (c, a, ph) => {
+      const k = ease(seg(t, a, a + 0.3));
+      c.armL.rotation.z = -2.3 * k + Math.sin(t * 9 + ph) * 0.2 * k; c.armR.rotation.z = 2.3 * k - Math.sin(t * 9 + ph) * 0.2 * k;
+      c.body.position.y = Math.abs(Math.sin(t * 6 + ph)) * 0.14 * k; c.setMouth('smile', 1);
+    };
+    mini.root.rotation.y = 0.2;
+    if (!talk(mini, t, 66.5, 68.0, 'smile', 0.5)) party(mini, 66.4, 0);
+    if (!talk(grande, t, 68.2, 69.0, 'smile', 0.4)) party(grande, 68.0, 1);
+    queue.forEach((q, i) => { q.root.rotation.y = Math.PI + 0.4 * (i - 1); party(q, 66.8 + i * 0.3, i + 2); });
+    gris.body.position.y = Math.sin(t * 3) * 0.015;
+    const p = ease(seg(t, 66, 72));
+    cam(lerp(2.6, 2.3, p), lerp(3.6, 3.3, p), lerp(6.9, 6.3, p), -0.3, 1.5, 0.6, 52);
+    return;
+  }
+
+  // =============== 72–77  cliffhanger ===============
+  cafe.setPower(0.65); cafe.setBlinds(1);
+  const blinkWarn = (Math.sin((t - 72.3) * 7) > 0 && t > 72.3) ? 1 : 0;
+  cafe.warn.material.emissiveIntensity = 3 * blinkWarn; cafe.warnLight.intensity = 2.5 * blinkWarn;
+  blocky.root.position.set(lerp(-0.3, 0.45, ease(seg(t, 72.0, 72.8))), 0, -1.15);
+  blocky.root.rotation.y = 0.75;
+  if (t > 72) blocky.walk((t - 72) * 8, 0.4 * (1 - seg(t, 72.6, 72.8)));
+  blocky.surprise(0.5); blocky.look(0.7, -0.2);
+  if (!talk(blocky, t, 73.0, 75.5, 'o', 0.05)) blocky.setMouth('wavy', 0);
+  showTitle('CONTINUARÁ…', t, 75.5, 77.2);
+  const p = ease(seg(t, 72, 77));
+  cam(lerp(0.55, 0.7, p), 2.1, lerp(1.6, 1.3, p), 1.2, 1.65, -0.5, 48);
+}
+
+window.renderAt = (t) => { update(t); renderer.render(scene, camera); };
+window.DURATION = DURATION;
+window.ready = true;
+</script>
+</body>
+</html>

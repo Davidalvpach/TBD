@@ -4,7 +4,6 @@ import sfx
 from sfx import SR, add, step, boing, thud, sparkle, pop
 
 DUR = 21.0
-sfx.buf = [0.0] * int(SR * DUR)
 
 def tone(t0, fr, dur, vol=0.1, decay=4.0):
     add(t0, int(dur * SR), lambda t: vol * math.exp(-t * decay) * (math.sin(2 * math.pi * fr * t) + 0.3 * math.sin(4 * math.pi * fr * t)))
@@ -54,18 +53,20 @@ def jingle(t0, t1):  # light plucked café tune (stops when Señor Gris walks in
         if i % 4 == 0: tone(t, notes[i % len(notes)] / 2, 0.8, 0.05, 3)
         t += beat; i += 1
 
-jingle(0.2, 11.0)
-boing(5.05)
-tin(8.6)
-bell(11.05)
-t = 11.3 + math.pi / 7 / 2
-while t < 13.8:
-    step(t, 0.75); t += math.pi / 7
-cricket(12.2, 4)
-rattle(14.5, 16.6)
-boom(16.6)
-shimmer(17.4)
-hit(17.9)
-hit(19.4)
+if __name__ == '__main__':
+    sfx.buf = [0.0] * int(SR * DUR)
+    jingle(0.2, 11.0)
+    boing(5.05)
+    tin(8.6)
+    bell(11.05)
+    t = 11.3 + math.pi / 7 / 2
+    while t < 13.8:
+        step(t, 0.75); t += math.pi / 7
+    cricket(12.2, 4)
+    rattle(14.5, 16.6)
+    boom(16.6)
+    shimmer(17.4)
+    hit(17.9)
+    hit(19.4)
 
-sfx.save(sys.argv[1] if len(sys.argv) > 1 else 'sfx_cafe.wav', sfx.buf)
+    sfx.save(sys.argv[1] if len(sys.argv) > 1 else 'sfx_cafe.wav', sfx.buf)
