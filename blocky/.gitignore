@@ -2,3 +2,6 @@ node_modules/
 preview/
 blocky-demo-silent.mp4
 sfx.wav
+cafe-teaser-silent.mp4
+sfx_cafe.wav
+__pycache__/

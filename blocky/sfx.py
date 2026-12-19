@@ -32,21 +32,25 @@ def sparkle(t0):  # little chime arpeggio for the wave
 def pop(t0):  # speech bubble pop
     add(t0, int(0.12 * SR), lambda t: 0.4 * math.exp(-t * 40) * math.sin(2 * math.pi * (600 + 2200 * t) * t))
 
-# footsteps: one per half walk cycle (phase rate 9.5 rad/s -> every pi/9.5 s)
-t = 0.3 + math.pi / 9.5 / 2
-k = 0
-while t < 3.85:
-    step(t, 1.0 if k % 2 else 1.12); t += math.pi / 9.5; k += 1
-sparkle(5.15)
-boing(7.98)
-thud(8.85)
-pop(10.12)
-sparkle(10.2)
+def save(out, buf=buf):
+    peak = max(abs(x) for x in buf) or 1
+    scale = 0.85 / peak
+    with wave.open(out, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes(b''.join(struct.pack('<h', int(max(-1, min(1, x * scale)) * 32767)) for x in buf))
+    print('wrote', out)
 
-peak = max(abs(x) for x in buf) or 1
-scale = 0.85 / peak
-out = sys.argv[1] if len(sys.argv) > 1 else 'sfx.wav'
-with wave.open(out, 'wb') as w:
-    w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
-    w.writeframes(b''.join(struct.pack('<h', int(max(-1, min(1, x * scale)) * 32767)) for x in buf))
-print('wrote', out)
+
+if __name__ == '__main__':
+    # footsteps: one per half walk cycle (phase rate 9.5 rad/s -> every pi/9.5 s)
+    t = 0.3 + math.pi / 9.5 / 2
+    k = 0
+    while t < 3.85:
+        step(t, 1.0 if k % 2 else 1.12); t += math.pi / 9.5; k += 1
+    sparkle(5.15)
+    boing(7.98)
+    thud(8.85)
+    pop(10.12)
+    sparkle(10.2)
+
+    save(sys.argv[1] if len(sys.argv) > 1 else 'sfx.wav')

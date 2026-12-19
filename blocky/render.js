@@ -1,5 +1,5 @@
 // Renders scene.html frame by frame in headless Chromium and encodes an MP4 with ffmpeg.
-// Usage: node render.js [out.mp4] [--preview t1,t2,...]
+// Usage: node render.js [out.mp4] [--page scene.html] [--preview t1,t2,...]
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -12,6 +12,8 @@ const args = process.argv.slice(2);
 const previewIdx = args.indexOf('--preview');
 const previewTimes = previewIdx >= 0 ? args[previewIdx + 1].split(',').map(Number) : null;
 const out = args.find(a => a.endsWith('.mp4')) || path.join(ROOT, 'blocky-demo-silent.mp4');
+const pageIdx = args.indexOf('--page');
+const pageName = pageIdx >= 0 ? args[pageIdx + 1] : 'scene.html';
 
 const types = { '.html': 'text/html', '.js': 'text/javascript' };
 const server = http.createServer((req, res) => {
@@ -28,7 +30,7 @@ const server = http.createServer((req, res) => {
   const page = await browser.newPage({ viewport: { width: 720, height: 1280 } });
   page.on('console', m => console.log('[page]', m.text()));
   page.on('pageerror', e => console.error('[pageerror]', e.message));
-  await page.goto(`http://127.0.0.1:${port}/scene.html`);
+  await page.goto(`http://127.0.0.1:${port}/${pageName}`);
   await page.waitForFunction('window.ready === true', null, { timeout: 60000 });
 
   const grab = async t => {
