@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const W = 720, H = 1280;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+// ---------- sky (vertical gradient) ----------
+{
+  const c = document.createElement('canvas'); c.width = 2; c.height = 256;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#5fb8f5'); grd.addColorStop(0.6, '#9fd8fb'); grd.addColorStop(1, '#e6f6ff');
+  g.fillStyle = grd; g.fillRect(0, 0, 2, 256);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  scene.background = tex;
+}
+scene.fog = new THREE.Fog(0xcdeefc, 14, 34);
+
+// ---------- lights ----------
+scene.add(new THREE.HemisphereLight(0xdff3ff, 0x8fcf7a, 1.4));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.6);
+sun.position.set(4, 9, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 });
+sun.shadow.bias = -0.0005;
+sun.shadow.radius = 4;
+scene.add(sun);
+
+// ---------- helpers ----------
+const mat = (color, rough = 0.55) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0 });
+const rbox = (w, h, d, r, m) => {
+  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, r), m);
+  mesh.castShadow = true; mesh.receiveShadow = true; return mesh;
+};
+// deterministic pseudo-random
+let seed = 7;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// ---------- world: rounded pastel blocks ----------
+const grassTop = [mat(0x8fdc6a), mat(0x84d462), mat(0x9be276)];
+const soil = mat(0xf2c48d, 0.7); // warm sand/peach sides (not brown dirt)
+const world = new THREE.Group(); scene.add(world);
+
+const tile = 1.0;
+for (let x = -9; x <= 9; x++) {
+  for (let z = -16; z <= 4; z++) {
+    const top = rbox(tile * 0.98, 0.32, tile * 0.98, 0.1, grassTop[Math.floor(rand() * 3)]);
+    top.position.set(x * tile, -0.16, z * tile);
+    world.add(top);
+  }
+}
+// a soft "skirt" under the grass so the field edge reads as blocks
+for (let x = -9; x <= 9; x++) {
+  const s = rbox(tile * 0.98, 0.6, tile * 0.98, 0.1, soil);
+  s.position.set(x * tile, -0.6, 4 * tile);
+  world.add(s);
+}
+// raised block platforms at the sides
+const platforms = [[-3.5, -3], [-4.5, -2], [3.6, -4], [4.6, -4], [4.6, -3], [-2.5, -7], [2.5, -9]];
+for (const [x, z] of platforms) {
+  const s = rbox(0.98, 0.7, 0.98, 0.12, soil); s.position.set(x, 0.2, z); world.add(s);
+  const t = rbox(1.0, 0.25, 1.0, 0.1, grassTop[0]); t.position.set(x, 0.62, z); world.add(t);
+}
+
+// trees: rounded trunk + stacked rounded canopy (mint/teal, not pixel)
+function tree(x, z, s = 1, leaf = 0x4fc48a) {
+  const g = new THREE.Group();
+  const trunk = rbox(0.35 * s, 1.1 * s, 0.35 * s, 0.08, mat(0xb9825a)); trunk.position.y = 0.55 * s; g.add(trunk);
+  const lm = mat(leaf, 0.6);
+  const c1 = rbox(1.4 * s, 0.9 * s, 1.4 * s, 0.3 * s, lm); c1.position.y = 1.45 * s; g.add(c1);
+  const c2 = rbox(0.95 * s, 0.7 * s, 0.95 * s, 0.25 * s, lm); c2.position.y = 2.1 * s; g.add(c2);
+  g.position.set(x, 0, z); g.rotation.y = rand() * 1.5; world.add(g); return g;
+}
+tree(-3.2, -5.5, 1.1); tree(3.4, -6.5, 1.25, 0x3fb899); tree(-6, -10, 1.4, 0x5ccf7e);
+tree(6.5, -11, 1.5); tree(0.8, -13, 1.3, 0x3fb899); tree(-1.8, -9.5, 0.9, 0x5ccf7e);
+
+// flowers: rounded stem + 4 petals + center
+const petalCols = [0xff6b8a, 0xffd23f, 0x7ab8ff, 0xc792ff, 0xff9f43];
+const flowers = [];
+function flower(x, z) {
+  const g = new THREE.Group();
+  const stem = rbox(0.05, 0.3, 0.05, 0.02, mat(0x3fa34d)); stem.position.y = 0.15; g.add(stem);
+  const pm = mat(petalCols[Math.floor(rand() * petalCols.length)], 0.5);
+  for (let i = 0; i < 4; i++) {
+    const p = rbox(0.11, 0.11, 0.05, 0.04, pm);
+    const a = i * Math.PI / 2;
+    p.position.set(Math.cos(a) * 0.085, 0.36 + Math.sin(a) * 0.085, 0); g.add(p);
+  }
+  const c = rbox(0.08, 0.08, 0.07, 0.03, mat(0xfff3b0)); c.position.y = 0.36; g.add(c);
+  g.position.set(x, 0, z); g.rotation.y = (rand() - 0.5) * 1.2;
+  g.userData.phase = rand() * 6.28;
+  world.add(g); flowers.push(g);
+}
+for (let i = 0; i < 46; i++) {
+  const x = (rand() - 0.5) * 12, z = -rand() * 12 + 2.5;
+  if (Math.abs(x) < 1.0 && z > -1.5) continue; // keep Blocky's spot clear
+  flower(x, z);
+}
+
+// clouds: clusters of rounded white boxes
+const clouds = [];
+function cloud(x, y, z, s) {
+  const g = new THREE.Group(); const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, emissive: 0xffffff, emissiveIntensity: 0.25 });
+  const parts = [[0, 0, 0, 2.2, 0.9, 1.2], [0.9, 0.35, 0, 1.4, 0.9, 1.1], [-0.8, 0.25, 0.1, 1.2, 0.7, 1.0], [0.2, 0.7, 0, 1.1, 0.7, 0.9]];
+  for (const [px, py, pz, w, h, d] of parts) {
+    const b = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, 0.3), m); b.position.set(px, py, pz); g.add(b);
+  }
+  g.scale.setScalar(s); g.position.set(x, y, z); scene.add(g); clouds.push(g);
+}
+cloud(-3.5, 7.2, -12, 1.1); cloud(3.8, 8.6, -14, 1.3); cloud(0.5, 10.5, -18, 1.0); cloud(-6, 9.5, -16, 0.9);
+
+// ---------- BLOCKY ----------
+const ORANGE = mat(0xff7a1a, 0.45), CREAM = mat(0xfff4dc, 0.5), BLUE = mat(0x4a9eea, 0.4);
+const blocky = new THREE.Group(); scene.add(blocky);
+const body = new THREE.Group(); blocky.add(body); // bobbing/squash root
+
+// legs (pivot at hip)
+function leg(x) {
+  const pivot = new THREE.Group(); pivot.position.set(x, 0.62, 0);
+  const l = rbox(0.3, 0.62, 0.34, 0.07, ORANGE); l.position.y = -0.31; pivot.add(l);
+  body.add(pivot); return pivot;
+}
+const legL = leg(-0.18), legR = leg(0.18);
+
+const torso = rbox(0.78, 0.7, 0.5, 0.09, ORANGE); torso.position.y = 0.98; body.add(torso);
+const chest = rbox(0.42, 0.36, 0.06, 0.04, CREAM); chest.position.set(0, 0.98, 0.25); body.add(chest);
+
+// arms (pivot at shoulder)
+function arm(side) {
+  const pivot = new THREE.Group(); pivot.position.set(side * 0.5, 1.26, 0);
+  const a = rbox(0.22, 0.55, 0.28, 0.06, ORANGE); a.position.y = -0.24; pivot.add(a);
+  const hand = rbox(0.26, 0.17, 0.3, 0.06, CREAM); hand.position.y = -0.56; pivot.add(hand);
+  body.add(pivot); return pivot;
+}
+const armL = arm(-1), armR = arm(1);
+
+// head
+const head = new THREE.Group(); head.position.y = 1.36; body.add(head);
+const skull = rbox(1.0, 0.78, 0.78, 0.12, ORANGE); skull.position.y = 0.42; head.add(skull);
+const neckTop = rbox(0.34, 0.12, 0.3, 0.04, ORANGE); neckTop.position.y = 0.86; head.add(neckTop);
+for (const s of [-1, 1]) {
+  const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.14, 24), ORANGE);
+  ear.rotation.z = Math.PI / 2; ear.position.set(s * 0.55, 0.45, 0); ear.castShadow = true; head.add(ear);
+}
+// antenna with spring pivot
+const antenna = new THREE.Group(); antenna.position.y = 0.9; head.add(antenna);
+const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.26, 12), BLUE); stick.position.y = 0.13; antenna.add(stick);
+const knob = rbox(0.2, 0.2, 0.2, 0.05, BLUE); knob.position.y = 0.32; antenna.add(knob);
+
+// face (on front plane z = 0.39)
+const FZ = 0.392;
+const face = new THREE.Group(); face.position.set(0, 0.42, FZ); head.add(face);
+const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const black = new THREE.MeshStandardMaterial({ color: 0x1a1210, roughness: 0.15 });
+const eyes = [];
+for (const s of [-1, 1]) {
+  const e = new THREE.Group(); e.position.set(s * 0.22, 0.04, 0);
+  const sclera = new THREE.Mesh(new THREE.CircleGeometry(0.135, 40), white); e.add(sclera);
+  const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.105, 32, 16), black); pupil.scale.z = 0.35; pupil.position.z = 0.01; e.add(pupil);
+  const hl = new THREE.Mesh(new THREE.CircleGeometry(0.032, 20), white); hl.position.set(0.035, 0.04, 0.05); e.add(hl);
+  const hl2 = new THREE.Mesh(new THREE.CircleGeometry(0.015, 16), white); hl2.position.set(-0.03, -0.03, 0.05); e.add(hl2);
+  face.add(e); eyes.push(e);
+  const brow = rbox(0.17, 0.035, 0.02, 0.012, mat(0x6b3a1e)); brow.position.set(s * 0.22, 0.22, 0.005); brow.rotation.z = -s * 0.12; face.add(brow);
+  const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.06, 24), new THREE.MeshBasicMaterial({ color: 0xff8f8f, transparent: true, opacity: 0.55 }));
+  cheek.position.set(s * 0.36, -0.12, 0.002); face.add(cheek);
+}
+// mouth: half-disc smile + tongue
+const mouth = new THREE.Group(); mouth.position.set(0, -0.15, 0.003); face.add(mouth);
+const mouthMesh = new THREE.Mesh(new THREE.CircleGeometry(0.11, 32, Math.PI, Math.PI), new THREE.MeshBasicMaterial({ color: 0x7a1f1f }));
+mouth.add(mouthMesh);
+const tongue = new THREE.Mesh(new THREE.CircleGeometry(0.06, 24, Math.PI, Math.PI), new THREE.MeshBasicMaterial({ color: 0xff7d8a }));
+tongue.position.set(0, -0.05, 0.002); tongue.scale.y = 0.8; mouth.add(tongue);
+
+blocky.traverse(o => { if (o.isMesh) o.castShadow = true; });
+
+// shadow catcher blob under Blocky (soft contact shadow)
+const blob = new THREE.Mesh(new THREE.CircleGeometry(0.55, 32), new THREE.MeshBasicMaterial({ color: 0x2a5a20, transparent: true, opacity: 0.22, depthWrite: false }));
+blob.rotation.x = -Math.PI / 2; blob.position.y = 0.005; scene.add(blob);
+
+// ---------- speech bubble (sprite) ----------
+function bubbleTexture(text) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 400;
+  const g = c.getContext('2d');
+  const r = 90, x = 40, y = 30, w = 944, h = 270;
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  g.beginPath(); g.roundRect(x + 8, y + 12, w, h, r); g.fill();
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.roundRect(x, y, w, h, r); g.fill();
+  g.beginPath(); g.moveTo(430, y + h - 4); g.lineTo(512, 385); g.lineTo(560, y + h - 4); g.fill();
+  g.fillStyle = '#ff7a1a';
+  let fs = 120;
+  do { g.font = `bold ${fs}px "DejaVu Sans", Arial, sans-serif`; fs -= 4; } while (g.measureText(text).width > 820 && fs > 40);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 512, y + h / 2 + 6);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTexture('¡Hola! Soy Blocky'), transparent: true, depthTest: false, toneMapped: false }));
+bubble.scale.set(2.6, 2.6 * 400 / 1024, 1); bubble.renderOrder = 10; scene.add(bubble);
+
+// ---------- camera ----------
+const camera = new THREE.PerspectiveCamera(38, W / H, 0.1, 100);
+
+// ---------- animation helpers ----------
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t * t * (3 - 2 * t);
+const easeOutBack = t => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+// damped spring response to an impulse at time t0
+const spring = (t, t0, amp = 1, freq = 9, damp = 5) => t < t0 ? 0 : amp * Math.exp(-damp * (t - t0)) * Math.sin(freq * (t - t0));
+
+export const DURATION = 14;
+
+function update(t) {
+  // reset pose
+  body.position.set(0, 0, 0); body.scale.set(1, 1, 1); body.rotation.set(0, 0, 0);
+  armL.rotation.set(0, 0, 0); armR.rotation.set(0, 0, 0);
+  legL.rotation.set(0, 0, 0); legR.rotation.set(0, 0, 0);
+  head.rotation.set(0, 0, 0); antenna.rotation.set(0, 0, 0);
+  mouth.scale.set(1, 1, 1); tongue.visible = true;
+  eyes.forEach(e => e.scale.set(1, 1, 1));
+
+  // --- 0.0–4.0 walk in from the left, then turn to camera (4.0–4.8)
+  const walkEnd = 4.0;
+  const wp = seg(t, 0.3, walkEnd);
+  const xPos = lerp(-3.2, 0, ease(wp));
+  blocky.position.set(xPos, 0, 0);
+  const walking = t > 0.3 && t < walkEnd;
+  if (walking) {
+    const ph = (t - 0.3) * 9.5;
+    const amp = 0.55 * Math.min(1, (t - 0.3) * 3) * Math.min(1, (walkEnd - t) * 2.5);
+    legL.rotation.x = Math.sin(ph) * amp; legR.rotation.x = -Math.sin(ph) * amp;
+    armL.rotation.x = -Math.sin(ph) * amp * 0.9; armR.rotation.x = Math.sin(ph) * amp * 0.9;
+    body.position.y = Math.abs(Math.sin(ph)) * 0.07 * (amp / 0.55);
+    body.rotation.z = Math.sin(ph) * 0.04;
+    antenna.rotation.z = -Math.sin(ph) * 0.15; antenna.rotation.x = 0.12;
+  }
+  const turn = ease(seg(t, 3.6, 4.6));
+  blocky.rotation.y = lerp(Math.PI / 2 * 0.85, 0, turn);
+  antenna.rotation.z += spring(t, 4.6, 0.25, 11, 4);
+
+  // --- 4.8–7.4 wave with right arm (character's right = screen left -> use armR on +x side, appears screen right)
+  const up = ease(seg(t, 4.8, 5.2)), down = ease(seg(t, 7.0, 7.4));
+  const waveW = up * (1 - down);
+  armR.rotation.x = -waveW * 0.35;
+  armR.rotation.z = waveW * 2.25 + waveW * Math.sin((t - 5.2) * 11) * 0.32 * (t > 5.2 ? 1 : 0);
+  head.rotation.z = -waveW * 0.08; head.rotation.y = waveW * 0.05;
+  if (waveW > 0) mouth.scale.set(1 + waveW * 0.25, 1 + waveW * 0.45, 1);
+
+  // --- 7.6–9.6 crouch, jump, land
+  const crouch = seg(t, 7.6, 8.0);
+  const air = seg(t, 8.0, 8.85);
+  const land = seg(t, 8.85, 9.35);
+  if (t >= 7.6 && t < 8.0) {
+    const c = Math.sin(crouch * Math.PI / 2);
+    body.scale.set(1 + c * 0.08, 1 - c * 0.14, 1 + c * 0.08);
+    armL.rotation.z = -c * 0.3; armR.rotation.z = c * 0.3;
+  } else if (t >= 8.0 && t < 8.85) {
+    body.position.y = Math.sin(air * Math.PI) * 1.05;
+    const stretch = 0.1 * Math.abs(Math.cos(air * Math.PI)); // stretched at takeoff/landing, round at the top
+    body.scale.set(1 - stretch * 0.4, 1 + stretch, 1 - stretch * 0.4);
+    armL.rotation.z = -2.3 * Math.sin(air * Math.PI); armR.rotation.z = 2.3 * Math.sin(air * Math.PI);
+    legL.rotation.x = -0.35 * Math.sin(air * Math.PI); legR.rotation.x = 0.35 * Math.sin(air * Math.PI);
+    mouth.scale.set(1.35, 1.7, 1);
+  } else if (t >= 8.85 && t < 9.35) {
+    const s = Math.sin(land * Math.PI) * (1 - land * 0.4);
+    body.scale.set(1 + s * 0.1, 1 - s * 0.15, 1 + s * 0.1);
+    mouth.scale.set(1.3, 1.5, 1);
+  }
+  antenna.rotation.z += spring(t, 8.0, -0.35, 10, 3.5) + spring(t, 8.85, 0.55, 12, 3.2);
+  antenna.rotation.x += spring(t, 8.85, 0.3, 9, 3.5);
+
+  // --- blinks
+  for (const tb of [2.2, 9.9, 12.4]) {
+    const b = seg(t, tb, tb + 0.18);
+    if (b > 0 && b < 1) eyes.forEach(e => e.scale.y = Math.max(0.08, Math.abs(Math.cos(b * Math.PI))));
+  }
+
+  // --- 9.6–14 happy idle: big smile, gentle bob, little head tilt, bubble appears
+  if (t >= 9.4) {
+    const h = ease(seg(t, 9.4, 10.0));
+    mouth.scale.set(1 + h * 0.35, 1 + h * 0.6, 1);
+    const k = t - 9.4;
+    body.position.y += Math.sin(k * 4) * 0.025 * h;
+    head.rotation.z = Math.sin(k * 2.2) * 0.07 * h;
+    armL.rotation.z = -0.15 * h + Math.sin(k * 4) * 0.04; armR.rotation.z = 0.15 * h - Math.sin(k * 4) * 0.04;
+    antenna.rotation.z += Math.sin(k * 4.4) * 0.06 * h;
+  }
+
+  // bubble
+  const bIn = seg(t, 10.1, 10.55);
+  const bs = bIn <= 0 ? 0 : easeOutBack(bIn);
+  bubble.visible = bs > 0.001;
+  bubble.position.set(blocky.position.x, 3.25 + Math.sin(t * 2.5) * 0.04, 0.2);
+  bubble.scale.set(2.3 * bs, 2.3 * 400 / 1024 * bs, 1);
+
+  // blob shadow follows
+  blob.position.x = blocky.position.x;
+  const lift = body.position.y;
+  blob.scale.setScalar(1 - Math.min(0.5, lift * 0.45));
+  blob.material.opacity = 0.22 * (1 - Math.min(0.6, lift * 0.5));
+
+  // environment motion
+  clouds.forEach((c, i) => { c.position.x += 0; c.userData.x0 ??= c.position.x; c.position.x = c.userData.x0 + t * (0.12 + i * 0.03); });
+  flowers.forEach(f => { f.rotation.z = Math.sin(t * 1.8 + f.userData.phase) * 0.08; });
+
+  // camera: follow during walk, then slow push-in
+  const push = ease(seg(t, 4.6, 14));
+  const camX = lerp(xPos * 0.85, 0, ease(seg(t, 3.5, 5.0)));
+  camera.position.set(camX, lerp(2.1, 1.85, push), lerp(10.0, 7.8, push));
+  camera.lookAt(camX * 0.95, lerp(1.55, 1.5, push), 0);
+}
+
+window.renderAt = (t) => { update(t); renderer.render(scene, camera); };
+window.DURATION = DURATION;
+window.ready = true;
+</script>
+</body>
+</html>
