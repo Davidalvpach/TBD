@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:M;font-weight:800;src:url(fonts/montserrat-latin-800-normal.woff2)}
+@font-face{font-family:M;font-weight:500;src:url(fonts/montserrat-latin-500-normal.woff2)}
+html,body{margin:0;background:#000;overflow:hidden} canvas{display:block}
+</style>
+<script src="words.js"></script>
+</head><body>
+<canvas id="out" width="720" height="1280"></canvas>
+<script type="module">
+import { THREE, W, H, ctx, out, renderer, setSeed, rnd, R, clamp, lerp, ease, easeOut, prog, pulse, V, std, basic, mesh, canvasTex, glowSprite, bg,
+  makePerson, rr, label, popLabel, pill, bar, project, timeline, makeCaptions, install } from './lib.js';
+
+// ---------- cat ----------
+function bandTex(base, stripe){ return canvasTex(256,512,(g,w,h)=>{ g.fillStyle=base; g.fillRect(0,0,w,h); if(!stripe) return; g.fillStyle=stripe;
+  for(let i=1;i<9;i++){ const y = i*h/9; g.beginPath(); g.moveTo(0,y); for(let x=0;x<=w;x+=16) g.lineTo(x, y + Math.sin(x/w*6.28*3)*6); for(let x=w;x>=0;x-=16) g.lineTo(x, y + 14 + Math.sin(x/w*6.28*3+1)*5); g.fill(); } }); }
+function furTex(base, stripe){ return canvasTex(512,256,(g,w,h)=>{ g.fillStyle=base; g.fillRect(0,0,w,h); if(!stripe) return; g.fillStyle=stripe;
+  for(let i=0;i<14;i++){ const x = i*w/14 + 8; g.beginPath(); g.moveTo(x,0); g.bezierCurveTo(x+14,h*.3,x-10,h*.6,x+6,h*.85); g.lineTo(x+20,h*.85); g.bezierCurveTo(x+4,h*.6,x+30,h*.3,x+18,0); g.fill(); } }); }
+function makeCat(base='#f29e4c', stripe='#c96f22', belly='#fbe3c4', scale=1){
+  const cat = new THREE.Group(); const fur = std('#ffffff',{map:furTex(base, stripe), roughness:.9}), band = std('#ffffff',{map:bandTex(base, stripe), roughness:.9}), plain = std(base,{roughness:.9}), white = std(belly,{roughness:.9}), dark = basic('#2a1a12');
+  const body = new THREE.Group(); cat.add(body); cat.body = body;
+  const tg = new THREE.SphereGeometry(.5,32,20); tg.rotateZ(Math.PI/2); const torso = mesh(tg, band, 0,.36,0, body); torso.scale.set(1.45,.78,.92);
+  mesh(new THREE.SphereGeometry(.42,24,16), white, .38,.3,0, body).scale.set(.9,.7,.85);
+  const paws = [[.62,.08,.17],[.62,.08,-.17],[-.45,.08,.22],[-.45,.08,-.22]].map(([x,y,z])=>{ const p = mesh(new THREE.SphereGeometry(.11,14,10), white, x,y,z, body); p.scale.set(1.4,.8,1); return p; });
+  cat.paws = paws;
+  const head = new THREE.Group(); head.position.set(.68,.62,0); body.add(head); cat.head = head;
+  mesh(new THREE.SphereGeometry(.34,28,20), plain, 0,0,0, head).scale.set(.95,.88,1.05);
+  mesh(new THREE.SphereGeometry(.15,18,12), white, .24,-.08,0, head).scale.set(.8,.7,1.3);
+  mesh(new THREE.SphereGeometry(.04,10,8), std('#e88a9a'), .34,-.02,0, head);
+  [-1,1].forEach(s=>{ const e = mesh(new THREE.ConeGeometry(.13,.26,4), plain, -.02,.3,s*.17, head); e.rotation.set(s*.35,Math.PI/4,0); const ei = mesh(new THREE.ConeGeometry(.07,.16,4), std('#f2a7b5'), .03,.28,s*.17, head); ei.rotation.set(s*.35,Math.PI/4,0); });
+  cat.eyes = [-1,1].map(s=>{ const g = new THREE.Group(); g.position.set(.27,.07,s*.13); head.add(g);
+    const open = mesh(new THREE.SphereGeometry(.07,16,12), std('#a6e05a',{roughness:.2, emissive:'#5a8a20', emissiveIntensity:.3}), 0,0,0, g); open.scale.set(.5,1,1);
+    mesh(new THREE.SphereGeometry(.035,10,8), basic('#111'), .03,0,0, g).scale.set(.5,1.6,.6);
+    const closed = mesh(new THREE.TorusGeometry(.055,.012,6,16,Math.PI), dark, .03,.01,0, g); closed.rotation.set(0,Math.PI/2,Math.PI);
+    return {g, closed}; });
+  cat.setEyes = k => cat.eyes.forEach(e=>{ e.g.scale.y = Math.max(.08, k); e.g.children[0].visible = k > .1; e.g.children[1].visible = k > .1; e.closed.visible = k <= .1; });
+  // whiskers
+  const wm = new THREE.LineBasicMaterial({color:'#ffffff'}); const wp = []; [-1,1].forEach(s=>{ for(let i=0;i<3;i++){ wp.push(V(.3,-.08,s*.1), V(.34,-.06+i*.04-.04,s*.38)); } }); head.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(wp), wm));
+  // tail
+  const curve = new THREE.CatmullRomCurve3([V(-.7,.25,0), V(-.85,.12,.3), V(-.55,.06,.55), V(-.05,.06,.62), V(.35,.08,.5)]);
+  cat.tail = mesh(new THREE.TubeGeometry(curve, 40, .075, 10, false), fur, 0,0,0, body);
+  cat.scale.setScalar(scale); cat.setEyes(0); return cat;
+}
+function breathe(cat, T, sp=2.2){ cat.body.scale.set(1, 1 + .035*Math.sin(T*sp), 1 + .02*Math.sin(T*sp)); }
+
+// =================== SET A: cozy room ===================
+const A = { scene: new THREE.Scene() };
+(function(){ const s = A.scene; s.background = new THREE.Color('#f3dcc0');
+  s.add(new THREE.HemisphereLight('#fff3e2','#8a6a4a', 1.0)); const sun = new THREE.DirectionalLight('#ffd9a8', 2.4); sun.position.set(-4,5,4); s.add(sun);
+  const floorT = canvasTex(512,512,(g,w,h)=>{ for(let i=0;i<8;i++){ const l = R(-12,12); g.fillStyle=`rgb(${176+l},${126+l},${84+l})`; g.fillRect(0,i*h/8,w,h/8-3); g.fillStyle='rgba(0,0,0,.25)'; g.fillRect(0,i*h/8+h/8-3,w,3); } }); floorT.wrapS = floorT.wrapT = THREE.RepeatWrapping; floorT.repeat.set(3,3);
+  const floor = mesh(new THREE.PlaneGeometry(20,20), std('#ffffff',{map:floorT}), 0,0,0, s); floor.rotation.x = -Math.PI/2;
+  mesh(new THREE.PlaneGeometry(20,10), std('#e9c9a0'), 0,5,-4, s);
+  // window with light
+  mesh(new THREE.PlaneGeometry(2.6,3), basic('#fff6dc'), -2.4,3.2,-3.98, s); const wf = std('#ffffff'); [[0,0,2.8,.12],[0,1.5,2.8,.12],[0,-1.5,2.8,.12],[0,0,.12,3.1],[-1.35,0,.12,3.1],[1.35,0,.12,3.1]].forEach(([x,y,w,h])=>mesh(new THREE.BoxGeometry(w,h,.1), wf, -2.4+x,3.2+y,-3.95, s));
+  const rug = mesh(new THREE.CircleGeometry(2.2,48), std('#c65a4a'), .3,.01,.2, s); rug.rotation.x = -Math.PI/2;
+  A.cushion = new THREE.Group(); A.cushion.position.set(.3,0,.2); s.add(A.cushion);
+  mesh(new THREE.CylinderGeometry(1.15,1.2,.25,40), std('#6b8fd6',{roughness:1}), 0,.13,0, A.cushion); const ring = mesh(new THREE.TorusGeometry(1.1,.28,16,40), std('#5a7cc4',{roughness:1}), 0,.3,0, A.cushion); ring.rotation.x = Math.PI/2;
+  A.cat = makeCat(); A.cat.position.set(-.05,.22,0); A.cat.rotation.y = -.9; A.cushion.add(A.cat); A.cat.head.rotation.set(0,0,-.35); A.cat.head.position.y = .5;
+  // plant & yarn
+  mesh(new THREE.CylinderGeometry(.35,.28,.6,20), std('#c98a5a'), 2.6,.3,-1.8, s); for(let i=0;i<7;i++){ const l = mesh(new THREE.SphereGeometry(.35,12,10), std('#5a9a4a'), 2.6+R(-.4,.4),.9+R(0,.8),-1.8+R(-.3,.3), s); l.scale.set(.6,1.3,.6); }
+  mesh(new THREE.SphereGeometry(.28,16,12), std('#e05a8a'), -1.8,.28,1.2, s);
+  A.cam = new THREE.PerspectiveCamera(45, W/H, .1, 100);
+})();
+
+// =================== SET K: kitten & old cat ===================
+const K = { scene: new THREE.Scene() };
+(function(){ const s = K.scene; s.background = bg([[0,'#ffe6c8'],[1,'#f5c9a0']]);
+  s.add(new THREE.HemisphereLight('#fff3e2','#8a6a4a', 1.1)); const sun = new THREE.DirectionalLight('#ffd9a8', 2.2); sun.position.set(-3,5,5); s.add(sun);
+  const blanket = mesh(new THREE.PlaneGeometry(20,20), std('#f7efe4'), 0,0,0, s); blanket.rotation.x = -Math.PI/2;
+  K.kit = makeCat('#f4f1ea','#d9d3c7','#ffffff', .55); K.kit.position.set(-.9,0,.3); K.kit.rotation.y = -1.1; s.add(K.kit); K.kit.head.rotation.z = -.4; K.kit.head.position.y = .52;
+  K.old = makeCat('#8d8d94','#5d5d64','#d8d8dc', 1.0); K.old.position.set(.9,0,-.2); K.old.rotation.y = -2.1; s.add(K.old); K.old.head.rotation.z = -.35; K.old.head.position.y = .5;
+  K.cam = new THREE.PerspectiveCamera(45, W/H, .1, 100);
+})();
+
+// =================== SET S: savanna hunt ===================
+const S = { scene: new THREE.Scene() };
+(function(){ const s = S.scene; s.background = bg([[0,'#ff9a5a'],[.5,'#ffc27a'],[1,'#ffe0a8']]); s.fog = new THREE.Fog('#ffc98a', 12, 40);
+  s.add(new THREE.HemisphereLight('#ffe2b8','#6a5030', 1.1)); const sun = new THREE.DirectionalLight('#ffb070', 2.6); sun.position.set(-6,4,3); s.add(sun);
+  const ground = mesh(new THREE.PlaneGeometry(100,100), std('#c9a35a'), 0,0,0, s); ground.rotation.x = -Math.PI/2;
+  setSeed(3); const blade = new THREE.ConeGeometry(.04,.9,4); const gm = std('#b28a3e'); const N = 1400; const grass = new THREE.InstancedMesh(blade, gm, N); const m4 = new THREE.Matrix4();
+  for(let i=0;i<N;i++){ const x = R(-10,10), z = R(-12,4); if(Math.abs(x) < 3.2 && z > -1.4 && z < 4) { m4.makeScale(0,0,0); grass.setMatrixAt(i,m4); continue; } const h = R(.6,1.5); m4.compose(V(x,.45*h,z), new THREE.Quaternion().setFromEuler(new THREE.Euler(R(-.25,.25),0,R(-.25,.25))), V(1,h,1)); grass.setMatrixAt(i,m4); } s.add(grass);
+  mesh(new THREE.CircleGeometry(1.4,40), basic('#fff2c8'), -6,3.2,-30, s);
+  S.cat = makeCat('#c9a26a','#8a6a3a','#ead7b4', 1.1); S.cat.position.set(-1.2,0,0); s.add(S.cat); S.cat.setEyes(1);
+  S.toy = new THREE.Group(); S.toy.position.set(2.0,0,.2); s.add(S.toy); mesh(new THREE.SphereGeometry(.18,16,12), std('#8a7a6a'), 0,.16,0, S.toy).scale.set(1.5,1,1); mesh(new THREE.SphereGeometry(.07,10,8), std('#f2a7b5'), .2,.3,.08, S.toy); mesh(new THREE.SphereGeometry(.07,10,8), std('#f2a7b5'), .2,.3,-.08, S.toy);
+  S.cam = new THREE.PerspectiveCamera(45, W/H, .1, 100);
+})();
+
+// =================== SET D: dawn / dusk ===================
+const D = { scene: new THREE.Scene() };
+(function(){ const s = D.scene; D.sky = new THREE.Color(); s.background = D.sky;
+  D.hemi = new THREE.HemisphereLight('#ffffff','#443322', 1); s.add(D.hemi); D.sunL = new THREE.DirectionalLight('#ffb070', 2); s.add(D.sunL);
+  const ground = mesh(new THREE.PlaneGeometry(100,100), std('#3a4a2a'), 0,0,0, s); ground.rotation.x = -Math.PI/2;
+  // fence
+  const wood = std('#6a4a30'); for(let i=-6;i<=6;i++) mesh(new THREE.BoxGeometry(.25,1.6,.12), wood, i*.7,.8,0, s); mesh(new THREE.BoxGeometry(9.5,.18,.2), wood, 0,1.5,.05, s); mesh(new THREE.BoxGeometry(9.5,.18,.2), wood, 0,.6,.05, s);
+  D.sun = mesh(new THREE.CircleGeometry(1.1,40), basic('#ffd27a'), 0,0,-30, s); D.sunGlow = glowSprite('#ffb060', 9, .8); s.add(D.sunGlow);
+  D.cat = makeCat('#2b2b30','#1d1d22','#3a3a40', .9); D.cat.position.set(0,1.62,0); D.cat.rotation.y = -Math.PI/2 + .25; s.add(D.cat); D.cat.setEyes(1);
+  D.cat.eyes.forEach(e=>{ const g = glowSprite('#c8ff7a', .35, 0); e.g.add(g); e.glow = g; });
+  setSeed(8); D.stars = []; for(let i=0;i<80;i++){ const st = glowSprite('#ffffff', .25, 0); st.position.set(R(-20,20), R(4,16), -25); s.add(st); D.stars.push(st); }
+  D.cam = new THREE.PerspectiveCamera(45, W/H, .1, 100);
+})();
+
+// =================== SET B: bedroom 3 am ===================
+const B = { scene: new THREE.Scene() };
+(function(){ const s = B.scene; s.background = new THREE.Color('#0d1430');
+  s.add(new THREE.HemisphereLight('#7f97ff','#1a1a30', .9)); const moon = new THREE.DirectionalLight('#a9bcff', 1.4); moon.position.set(-3,4,3); s.add(moon);
+  const floor = mesh(new THREE.PlaneGeometry(20,20), std('#2a2a44'), 0,0,0, s); floor.rotation.x = -Math.PI/2; mesh(new THREE.PlaneGeometry(20,10), std('#26305a'), 0,5,-2.6, s);
+  mesh(new THREE.PlaneGeometry(1.6,2), basic('#4a5fae'), -2.6,3,-2.58, s); mesh(new THREE.CircleGeometry(.28,24), basic('#f4f1d8'), -2.3,3.4,-2.57, s);
+  const bed = new THREE.Group(); s.add(bed); B.bed = bed;
+  mesh(new THREE.BoxGeometry(2.4,.6,4.2), std('#5a3f2c'), 0,.3,0, bed); mesh(new THREE.BoxGeometry(2.4,1.6,.2), std('#5a3f2c'), 0,.8,-2.1, bed);
+  mesh(new THREE.BoxGeometry(2.3,.3,4.0), std('#e8e8f0'), 0,.75,0, bed); mesh(new THREE.BoxGeometry(1.2,.25,.6), std('#ffffff'), 0,1.0,-1.6, bed).scale.set(1,1,1);
+  B.p = makePerson('#6a8ad6','#3a2418'); B.p.rotation.x = -Math.PI/2; B.p.position.set(0,1.02,.2); bed.add(B.p);
+  const blanket = mesh(new THREE.BoxGeometry(2.35,.45,3.0), std('#c84a5a',{roughness:1}), 0,1.1,.5, bed);
+  // nightstand + clock
+  mesh(new THREE.BoxGeometry(.8,.9,.7), std('#6a4a34'), 1.8,.45,-1.5, s); const clk = mesh(new THREE.BoxGeometry(.6,.32,.2), std('#111'), 1.8,1.06,-1.45, s);
+  B.clockFace = mesh(new THREE.PlaneGeometry(.52,.24), new THREE.MeshBasicMaterial({map:canvasTex(256,128,(g,w,h)=>{ g.fillStyle='#000'; g.fillRect(0,0,w,h); g.fillStyle='#ff3a3a'; g.font='800 92px M'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('3:00', w/2, h/2+4); })}), 1.8,1.06,-1.34, s);
+  B.clockGlow = glowSprite('#ff3a3a', .9, .35); B.clockGlow.position.set(1.8,1.06,-1.3); s.add(B.clockGlow);
+  B.cat = makeCat(); B.cat.scale.setScalar(.8); s.add(B.cat); B.cat.setEyes(1); B.cat.eyes.forEach(e=>{ const g = glowSprite('#c8ff7a', .3, .9); e.g.add(g); });
+  B.cam = new THREE.PerspectiveCamera(45, W/H, .1, 100);
+})();
+
+// =================== timeline & shots ===================
+const {at, aw, END} = timeline(WORDS);
+const KEY = new Set(['dos','tercios','vida','durmiendo','doce','dieciséis','horas','gatitos','mayores','quince','diez','dormido','cazadores','energía','velocidad','amanecer','anochecer','despertarte','tres']);
+const captions = makeCaptions(WORDS, KEY, {'doce':'12','dieciséis':'16','quince':'15','diez...':'10...'});
+const tAd = at(['un','gato','adulto'])-.05, tKit = at(['y','los','gatitos'])-.05, tLife = at(['si','tu','gato'])-.05, tWhy = aw('por')-.05, tAnc = aw('sus')-.05, tDawn = at(['por','eso'])-.05, tEnd = at(['y','todavía','tienen'])-.05;
+const tTer = aw('tercios'), tDoce = aw('doce'), tDie = aw('dieciséis'), tMay = aw('mayores'), tQuin = aw('quince'), tDiez = aw('diez'), tEne = aw('energía'), tLan = aw('lanzarse'), tAma = aw('amanecer'), tAno = aw('anochecer'), tDesp = aw('despertarte'), tTres = aw('tres');
+window.TIMES = {tAd,tKit,tLife,tWhy,tAnc,tDawn,tEnd,END};
+
+function zzz(T, x, y, n=3){ for(let i=0;i<n;i++){ const k = ((T*.45 + i/n) % 1); const a = Math.sin(k*Math.PI); label('z', x + k*70 + Math.sin(k*6+i)*12, y - k*150, 30 + k*34, '#ffffff', a*.9); } }
+function pie(cx, cy, r, f, col, a){ if(a<=0) return; ctx.save(); ctx.globalAlpha=a; ctx.fillStyle='rgba(255,255,255,.2)'; ctx.beginPath(); ctx.arc(cx,cy,r,0,6.28); ctx.fill(); ctx.fillStyle=col; ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+6.283*f); ctx.closePath(); ctx.fill(); ctx.restore(); }
+function roomShot(t, T, camFrom, camTo, d, look){ const k = ease(t/d); A.cam.position.lerpVectors(camFrom, camTo, k); A.cam.lookAt(look); breathe(A.cat, T); A.cat.setEyes(0); }
+
+function shotHook(t, T){ roomShot(t, T, V(2.6,3.4,6.8), V(1.6,2.2,4.2), tAd, V(.3,.5,.2));
+  return {scene:A.scene, cam:A.cam, exposure:1.05, over:(T)=>{ const [x,y] = project(V(.6,1.1,.3), A.cam); zzz(T, x, y);
+    if(T > tTer - .2){ const a = easeOut(prog(T, tTer-.2, tTer+.2)); const f = lerp(0, 2/3, ease(prog(T, tTer, tTer+.9))); pie(W/2, H*.72, 110*a, f, '#7b8cff', a); label('2/3', W/2, H*.72, 54, '#fff', a); label('de su vida', W/2, H*.72+150, 38, '#fff', a); } }}; }
+function shotClock(t, T){ roomShot(t + tAd, T, V(2.6,3.4,6.8), V(1.4,2.0,3.6), tKit, V(.3,.5,.2));
+  return {scene:A.scene, cam:A.cam, exposure:.9, over:(T)=>{ const a = prog(T, tAd, tAd+.3); ctx.fillStyle=`rgba(10,12,30,${.55*a})`; ctx.fillRect(0,0,W,H);
+    const cx = W/2, cy = H*.56, r = 190; ctx.save(); ctx.globalAlpha = a; ctx.lineWidth = 34; ctx.strokeStyle='rgba(255,255,255,.15)'; ctx.beginPath(); ctx.arc(cx,cy,r,0,6.28); ctx.stroke();
+    const h12 = 12*easeOut(prog(T, tDoce-.1, tDoce+.5)), h16 = 4*easeOut(prog(T, tDie-.1, tDie+.5));
+    ctx.strokeStyle='#7b8cff'; ctx.beginPath(); ctx.arc(cx,cy,r,-Math.PI/2,-Math.PI/2 + 6.283*h12/24); ctx.stroke();
+    if(h16>0){ ctx.strokeStyle='#b7a6ff'; ctx.setLineDash([18,10]); ctx.beginPath(); ctx.arc(cx,cy,r,-Math.PI/2 + 6.283*h12/24,-Math.PI/2 + 6.283*(h12+h16)/24); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.fillStyle='#fff'; for(let i=0;i<24;i++){ const an = -Math.PI/2 + i*6.283/24; ctx.globalAlpha = a*(i%6===0?1:.4); ctx.beginPath(); ctx.arc(cx+Math.cos(an)*(r-52), cy+Math.sin(an)*(r-52), i%6===0?6:3, 0, 6.28); ctx.fill(); } ctx.restore();
+    const txt = T < tDie ? `${Math.round(h12)} h` : `${Math.round(h12)}–${Math.round(12+h16)} h`; label(txt, cx, cy - 10, 74, '#fff', a); label('al día', cx, cy + 54, 34, '#ffffffcc', a, 500);
+  }}; }
+function shotKit(t, T){ const d = tLife - tKit; K.cam.position.set(lerp(-.6,.2,t/d), 2.2, lerp(5.6,5.0,t/d)); K.cam.lookAt(0,.3,0); breathe(K.kit, T, 3.2); breathe(K.old, T, 1.8);
+  return {scene:K.scene, cam:K.cam, exposure:1.05, over:(T)=>{ const [x1,y1] = project(V(-.9,.7,.3), K.cam), [x2,y2] = project(V(.9,1.3,-.2), K.cam);
+    pill('GATITOS', x1, y1 + 230, 30, '#ff8fab', '#fff', prog(T, tKit+.2, tKit+.5)); pill('MAYORES', x2, y2 + 300, 30, '#6c7a89', '#fff', prog(T, tMay-.3, tMay));
+    zzz(T, x1+10, y1-20, 2); zzz(T+.7, x2+20, y2-20, 3);
+    popLabel('+ horas', W/2, H*.72, 64, '#ffd166', T, aw('todavía')); }}; }
+function shotLife(t, T){ const d = tWhy - tLife; A.cam.position.set(lerp(1.4,1.2,t/d), 1.8, lerp(3.6,3.2,t/d)); A.cam.lookAt(.5,.5,.3); breathe(A.cat, T); A.cat.setEyes(0);
+  return {scene:A.scene, cam:A.cam, exposure:.85, over:(T)=>{ ctx.fillStyle='rgba(10,12,30,.45)'; ctx.fillRect(0,0,W,H);
+    const a = prog(T, tQuin-.2, tQuin+.1); const n = 15, bw = 36, gap = 6, x0 = (W - (n*bw + (n-1)*gap))/2, y = H*.62;
+    const slept = Math.round(10*easeOut(prog(T, tDiez-.3, tDiez+.6)));
+    for(let i=0;i<n;i++){ const pa = a*clamp((T - tQuin + .2)*6 - i*.25, 0, 1); ctx.save(); ctx.globalAlpha = pa; ctx.fillStyle = i < slept ? '#7b8cff' : '#ffd166'; rr(x0 + i*(bw+gap), y, bw, 90, 8); ctx.fill(); ctx.restore(); }
+    label('15 años de vida', W/2, y - 50, 40, '#fff', a);
+    if(slept>0){ const b = prog(T, tDiez-.3, tDiez); label(`${slept} años`, W/2, y + 160, 84, '#b7c0ff', b); label('durmiendo', W/2, y + 230, 38, '#fff', b, 500); }
+  }}; }
+function shotWhy(t, T){ A.cam.position.set(1.45, 1.45, 2.7); A.cam.lookAt(.55,.62,.55); breathe(A.cat, T); const o = easeOut(prog(t, .1, .35)); A.cat.eyes[0].g.scale.y = 1; A.cat.setEyes(o); A.cat.eyes[1].g.scale.y = Math.max(.08, o*.15); A.cat.eyes[1].closed.visible = true; A.cat.eyes[1].g.children[0].visible = false; A.cat.eyes[1].g.children[1].visible = false;
+  return {scene:A.scene, cam:A.cam, exposure:1.05, over:(T)=>popLabel('?', W*.72, H*.4, 120, '#ffd166', T, tWhy+.2)}; }
+function shotHunt(t, T){ const d = tDawn - tAnc; const c = S.cat;
+  const jump = prog(T, tLan - .05, tLan + .55); const crouch = T < tLan ? .85 + .05*Math.sin(T*8) : 1;
+  c.body.scale.set(jump>0&&jump<1 ? 1.25 : 1, crouch*(jump>0&&jump<1?.85:1), 1);
+  c.position.set(lerp(-1.2, 1.5, ease(jump)), Math.sin(jump*Math.PI)*.6, 0); c.rotation.z = jump>0&&jump<1 ? lerp(.35,-.35,jump) : 0;
+  c.head.rotation.z = T < tLan ? -.1 : 0; c.tail.rotation.x = Math.sin(T*6)*.15;
+  S.toy.visible = jump < .92; S.toy.position.x = 2.0 + (T > tLan + .3 ? (T - tLan - .3)*6 : 0);
+  const shake = pulse(T, tLan + .55, .25)*.15;
+  S.cam.position.set(lerp(-.5,.6,t/d) + Math.sin(T*60)*shake, 2.0, lerp(7.2,6.4,t/d)); S.cam.lookAt(.8,.4,0);
+  return {scene:S.scene, cam:S.cam, exposure:1.05, over:(T)=>{
+    const fill = easeOut(prog(T, tEne-.2, tEne+.9)) * (1 - easeOut(prog(T, tLan, tLan+.4))*.85);
+    const x = W/2 - 110, y = H*.76; const a = prog(T, tEne-.4, tEne-.1);
+    ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle='#fff'; ctx.lineWidth=6; rr(x,y,220,80,14); ctx.stroke(); ctx.fillStyle='#fff'; rr(x+222,y+24,14,32,4); ctx.fill();
+    ctx.fillStyle = fill > .4 ? '#7ee081' : '#ff6b6b'; rr(x+10,y+10,200*fill,60,8); ctx.fill(); ctx.restore(); label('ENERGÍA', W/2, y - 34, 32, '#fff', a);
+    if(jump>0 && jump<1){ ctx.save(); ctx.strokeStyle='rgba(255,255,255,.7)'; ctx.lineWidth=5; ctx.lineCap='round'; const [cx,cy] = project(c.position.clone().add(V(0,.4,0)), S.cam); for(let i=0;i<5;i++){ ctx.beginPath(); ctx.moveTo(cx-60-i*8, cy-40+i*22); ctx.lineTo(cx-180-i*20, cy-40+i*22); ctx.stroke(); } ctx.restore(); }
+  }, flash: pulse(T, tLan+.05, .15)*.25}; }
+function shotDawn(t, T){ const d = tEnd - tDawn; const k = clamp(t/d, 0, 1);
+  // sun path: rises (amanecer) then sets on other side (anochecer)
+  const ph = T < tAno - .2 ? prog(T, tDawn, tAma + .5) * .5 : .5 + prog(T, tAno - .2, tAno + .7) * .5;
+  const ang = Math.PI*(1 - ph); const sx = Math.cos(ang)*10, sy = Math.sin(ang)*7 - 1.5;
+  D.sun.position.set(sx, sy, -30); D.sunGlow.position.set(sx, sy, -29.9);
+  const day = clamp(Math.sin(ang)*1.4, 0, 1), dusk = 1 - Math.abs(ph - .5)*2;
+  D.sky.setRGB(lerp(.05,.98,day)*(1) , lerp(.06,.62,day), lerp(.18,.45,day)); D.sky.lerp(new THREE.Color('#ff8a4a'), (1-dusk)*day*.6);
+  D.hemi.intensity = .25 + day*.9; D.sunL.position.set(sx, Math.max(.5, sy), -6); D.sunL.intensity = day*2.2;
+  D.stars.forEach((s,i)=>s.material.opacity = (1-day)*(.5+.5*Math.sin(T*3+i)));
+  const act = Math.max(pulse(T, tAma+.3, .9), pulse(T, tAno+.4, .9)); D.cat.setEyes(1); D.cat.eyes.forEach(e=>e.glow.material.opacity = (1-day)*.9 + act*.5);
+  D.cat.head.rotation.y = Math.sin(T*2)*.25*act; D.cat.tail.rotation.x = Math.sin(T*5)*.2*(.3+act);
+  D.cam.position.set(lerp(-.8,.8,k), 1.9, 6.5); D.cam.lookAt(0,2.0,0);
+  return {scene:D.scene, cam:D.cam, exposure:1.05, over:(T)=>{ pill('AMANECER', W/2, H*.74, 36, '#ff9f43', '#fff', pulse(T, tAma+.4, .75)*1.4); pill('ANOCHECER', W/2, H*.74, 36, '#5f27cd', '#fff', T > tAno - .1 ? easeOut(prog(T, tAno-.1, tAno+.2)) : 0);
+    label('más activos', W/2, H*.66, 42, '#fff', prog(T, aw('activos')-.1, aw('activos')+.2)); }}; }
+function shotEnd(t, T){ const d = END - tEnd;
+  const j = prog(T, tDesp - .1, tDesp + .5); const c = B.cat;
+  c.position.set(lerp(2.4, .55, ease(j)), lerp(0, 1.32, ease(j)) + Math.sin(j*Math.PI)*.8, lerp(1.4, .35, ease(j))); c.rotation.y = lerp(2.6, Math.PI/2, j); c.head.rotation.z = T > tTres ? .3 : 0;
+  const meow = tTres - .1; const wake = easeOut(prog(T, meow + .25, meow + .5));
+  B.p.eyes.forEach(e=>e.scale.set(1, lerp(.15, 1.4, wake), 1));
+  const shake = pulse(T, meow + .1, .3)*.06;
+  B.cam.position.set(lerp(4.8,4.2,t/d) + Math.sin(T*50)*shake, lerp(3.0,2.7,t/d), lerp(.9,.5,t/d)); B.cam.lookAt(0,1.15,-.6);
+  return {scene:B.scene, cam:B.cam, exposure:1.05, over:(T)=>{ const [x,y] = project(V(0,1.3,-1.4), B.cam); if(T < meow) zzz(T, x, y - 40, 3);
+    if(T > meow){ ctx.save(); const a = easeOut(prog(T, meow, meow+.2)); ctx.translate(W*.62, H*.4); ctx.rotate(-.12); const s = 1 + .5*(1-a) + .04*Math.sin(T*30); ctx.scale(s,s); label('¡MIAU!', 0, 0, 76, '#ffe066', a); ctx.restore(); }
+    if(T > meow + .3){ const [ex,ey] = project(V(0,1.35,-1.3), B.cam); popLabel('!', ex + 70, ey - 70, 90, '#ff6b6b', T, meow + .35); }
+    pill('3:00 a. m.', W/2, H*.8, 38, 'rgba(0,0,0,.55)', '#ff5a5a', prog(T, tTres-.4, tTres-.1)); }}; }
+
+const SHOTS = [[0,shotHook],[tAd,shotClock],[tKit,shotKit],[tLife,shotLife],[tWhy,shotWhy],[tAnc,shotHunt],[tDawn,shotDawn],[tEnd,shotEnd]];
+install(SHOTS, END, captions);
+</script>
+</body></html>

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:M;font-weight:800;src:url(fonts/montserrat-latin-800-normal.woff2)}
+@font-face{font-family:M;font-weight:500;src:url(fonts/montserrat-latin-500-normal.woff2)}
+html,body{margin:0;background:#000;overflow:hidden} canvas{display:block}
+</style>
+<script src="words.js"></script>
+</head><body>
+<canvas id="out" width="720" height="1280"></canvas>
+<script type="module">
+import { THREE, W, H, ctx, out, renderer, setSeed, rnd, R, clamp, lerp, ease, easeOut, prog, pulse, V, std, basic, mesh, canvasTex, glowSprite, bg,
+  rr, label, popLabel, pill, bar, project, timeline, makeCaptions, install } from './lib.js';
+renderer.localClippingEnabled = true;
+
+// ---------- textures ----------
+function stoneTex(rep=[1,1], warm=true){ const t = canvasTex(512,512,(g,w,h)=>{ setSeed(5); g.fillStyle = warm ? '#d8c3a0' : '#bdb7ab'; g.fillRect(0,0,w,h);
+  const bh = 64; for(let r=0;r<h/bh;r++){ const off = (r%2)*64; for(let x=-64;x<w+64;x+=128){ const l = R(-14,14); g.fillStyle = `rgb(${216+l},${196+l},${160+l})`; if(!warm) g.fillStyle = `rgb(${189+l},${183+l},${171+l})`; g.fillRect(x+off+3, r*bh+3, 122, bh-6); } }
+  for(let i=0;i<3000;i++){ g.fillStyle = `rgba(${rnd()<.5?60:255},${rnd()<.5?50:240},40,${R(.03,.09)})`; g.fillRect(R(0,w),R(0,h),R(1,3),R(1,3)); } });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...rep); return t; }
+function concreteTex(clasts=true, n=60){ return canvasTex(1024,1024,(g,w,h)=>{ setSeed(11); g.fillStyle='#8d8679'; g.fillRect(0,0,w,h);
+  for(let i=0;i<9000;i++){ const l = R(-30,30); g.fillStyle=`rgba(${140+l},${132+l},${118+l},.5)`; g.fillRect(R(0,w),R(0,h),R(1,4),R(1,4)); }
+  for(let i=0;i<260;i++){ const x=R(0,w), y=R(0,h), r=R(6,26); const c = ['#6d655a','#7d7366','#5c564e','#9a8f7e','#a0705a'][i%5]; g.fillStyle=c; g.beginPath(); g.ellipse(x,y,r,r*R(.6,1),R(0,3),0,6.28); g.fill(); g.fillStyle='rgba(0,0,0,.15)'; g.beginPath(); g.ellipse(x+3,y+3,r*.9,r*.6,0,0,6.28); g.fill(); }
+  if(clasts) for(let i=0;i<n;i++){ const x=R(40,w-40), y=R(40,h-40), r=R(5,16); g.fillStyle='#f4f0e4'; g.beginPath(); g.ellipse(x,y,r,r*R(.6,1),R(0,3),0,6.28); g.fill(); g.fillStyle='rgba(255,255,255,.7)'; g.beginPath(); g.arc(x-r*.3,y-r*.3,r*.35,0,6.28); g.fill(); } }); }
+
+// ---------- crack builder ----------
+function crackPath(x0, y0, y1, n, jit, s){ setSeed(s); const pts = []; for(let i=0;i<=n;i++){ const k = i/n; pts.push([x0 + (i===0||i===n?0:R(-jit,jit)) + Math.sin(k*9)*jit*.4, lerp(y0,y1,k)]); } return pts; }
+function makeCrack(parent, pts, z, color='#1b1612'){
+  const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({color, transparent:true, side:THREE.DoubleSide, depthWrite:false}));
+  m.position.z = z; parent.add(m);
+  const glow = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({color:'#fff6d8', transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}));
+  glow.position.z = z+.002; parent.add(glow);
+  const shape = (len, hw) => { const n = Math.max(2, Math.ceil(len*(pts.length-1))+1); const P = pts.slice(0,n); const L = [], Rt = [];
+    P.forEach((p,i)=>{ const k = i/(pts.length-1); const w = hw * Math.sin(Math.PI*clamp(k*1.05,0,1)) * (0.6 + .4*Math.sin(i*2.3)); L.push(new THREE.Vector2(p[0]-w, p[1])); Rt.push(new THREE.Vector2(p[0]+w, p[1])); });
+    return new THREE.ShapeGeometry(new THREE.Shape(L.concat(Rt.reverse()))); };
+  return { m, glow, update(len, hw, op=1, glowOp=0, glowW=0){ m.geometry.dispose(); glow.geometry.dispose();
+    if(len <= 0.001 || hw <= 0.0005){ m.visible = glow.visible = false; return; } m.visible = true; m.geometry = shape(len, hw); m.material.opacity = op;
+    glow.visible = glowOp > 0; if(glow.visible){ glow.geometry = shape(len, hw + glowW); glow.material.opacity = glowOp; } } };
+}
+
+// =================== SET A: aqueduct (hook) ===================
+const A = { scene: new THREE.Scene() };
+(function(){ const s = A.scene; s.background = bg([[0,'#f6c48a'],[.5,'#f3d9b1'],[1,'#d9e2ea']]); s.fog = new THREE.Fog('#f0d2a8', 25, 70);
+  s.add(new THREE.HemisphereLight('#fff1dc','#7a6650', 1.2)); const sun = new THREE.DirectionalLight('#ffd7a0', 2.6); sun.position.set(-6,8,10); s.add(sun);
+  const ground = mesh(new THREE.PlaneGeometry(200,200), std('#b9a46b'), 0,0,0, s); ground.rotation.x = -Math.PI/2;
+  const tex = stoneTex([1/3, 1/3]);
+  const mat = std('#ffffff',{map:tex, roughness:.9});
+  function tier(y0, hgt, holeW, holeTop, z, count, depth){ const sh = new THREE.Shape(); const half = count*1.5; sh.moveTo(-half, 0); sh.lineTo(half, 0); sh.lineTo(half, hgt); sh.lineTo(-half, hgt); sh.lineTo(-half,0);
+    for(let k=0;k<count;k++){ const cx = -half + 1.5 + k*3; const hole = new THREE.Path(); const r = holeW/2; hole.moveTo(cx-r, 0.001); hole.lineTo(cx-r, holeTop-r); hole.absarc(cx, holeTop-r, r, Math.PI, 0, true); hole.lineTo(cx+r, 0.001); hole.lineTo(cx-r,0.001); sh.holes.push(hole); }
+    const g = new THREE.ExtrudeGeometry(sh, {depth, bevelEnabled:false}); const pos = g.attributes.position, uv = g.attributes.uv;
+    for(let i=0;i<pos.count;i++){ uv.setXY(i, pos.getX(i)+pos.getZ(i), pos.getY(i)); }
+    const m = mesh(g, mat, 0, y0, z - depth/2, s); return m; }
+  tier(0, 4.2, 2, 3.4, 0, 14, .9); tier(4.2, 2.8, 1.6, 2.3, 0, 14, .8); mesh(new THREE.BoxGeometry(42,.4,1), mat, 0, 7.2, 0, s);
+  // crack on pier at x=1.5 (pier between holes at x=0 and x=3), front face z=.45
+  A.crack = makeCrack(s, crackPath(0, 3.9, 1.1, 18, .09, 3), .456);
+  A.cam = new THREE.PerspectiveCamera(45, W/H, .1, 200);
+  for(let i=0;i<14;i++){ const x = R(-20,20), z = R(-30,-8); mesh(new THREE.ConeGeometry(.5,3,8), std('#4f6b3a'), x,1.5,z, s); }
+})();
+
+// =================== SET P: Pantheon ===================
+const P = { scene: new THREE.Scene() };
+(function(){ const s = P.scene; s.background = bg([[0,'#7fb0e6'],[.6,'#cfe1f2'],[1,'#f2e6d2']]); s.fog = new THREE.Fog('#e9e1d2', 40, 90);
+  s.add(new THREE.HemisphereLight('#ffffff','#8a7a60', 1.1)); const sun = new THREE.DirectionalLight('#fff0d6', 2.4); sun.position.set(8,12,10); s.add(sun);
+  const plaza = mesh(new THREE.PlaneGeometry(120,120), std('#ffffff',{map:(()=>{ const t = stoneTex([30,30], false); return t; })()}), 0,0,0, s); plaza.rotation.x = -Math.PI/2;
+  const g = new THREE.Group(); s.add(g); P.g = g;
+  const wallM = std('#d9c7a6',{map:stoneTex([4,1]), roughness:.9}), domeM = std('#b9b2a5',{roughness:.7}), marble = std('#efe8da',{roughness:.5});
+  mesh(new THREE.CylinderGeometry(4.2,4.2,4.6,48,1,true), wallM, 0,2.3,0, g);
+  mesh(new THREE.CylinderGeometry(4.3,4.3,.3,48), marble, 0,4.65,0, g);
+  [0,1,2].forEach(i=>mesh(new THREE.CylinderGeometry(4.15-i*.35,4.25-i*.35,.35,48), domeM, 0,4.95+i*.35,0, g));
+  P.dome = mesh(new THREE.SphereGeometry(4.15,48,24,0,Math.PI*2,0.1,Math.PI/2-0.1), domeM, 0,4.8,0, g); P.dome.scale.y = .78;
+  // portico
+  mesh(new THREE.BoxGeometry(5.6,5.4,2.4), wallM, 0,2.7,4.6, g);
+  const cols = []; for(let r=0;r<2;r++) for(let i=0;i<8;i++){ const x = -3.85 + i*1.1; if(r===1 && (i%7)!==0 && i!==3 && i!==4) continue; const c = new THREE.Group(); c.position.set(x,0,6.9 + r*1.3); g.add(c);
+    mesh(new THREE.CylinderGeometry(.27,.32,4.2,20), marble, 0,2.35,0, c); mesh(new THREE.BoxGeometry(.75,.2,.75), marble, 0,.1,0, c); mesh(new THREE.BoxGeometry(.75,.28,.75), marble, 0,4.55,0, c); cols.push(c); }
+  mesh(new THREE.BoxGeometry(8.9,.6,3.6), marble, 0,5,7.3, g);
+  const tri = new THREE.Shape(); tri.moveTo(-4.45,0); tri.lineTo(4.45,0); tri.lineTo(0,1.7); tri.lineTo(-4.45,0);
+  const ped = mesh(new THREE.ExtrudeGeometry(tri,{depth:3.6, bevelEnabled:false}), marble, 0,5.3,5.5, g);
+  mesh(new THREE.BoxGeometry(9.6,.3,9.0), marble, 0,.15,6.5, g);
+  // little people for scale
+  setSeed(9); for(let i=0;i<10;i++){ const p = mesh(new THREE.CapsuleGeometry(.14,.5,4,8), std(['#c0392b','#2e86de','#f1c40f','#27ae60','#8e44ad'][i%5]), R(-6,6),.45,R(10,16), s); }
+  P.ring = new THREE.Mesh(new THREE.TorusGeometry(4.25,.06,8,96), new THREE.MeshBasicMaterial({color:'#ffd166', transparent:true, opacity:0})); P.ring.rotation.x = Math.PI/2; P.ring.position.y = 4.85; g.add(P.ring);
+  P.cam = new THREE.PerspectiveCamera(45, W/H, .1, 300);
+})();
+
+// =================== SET C: concrete close-up ===================
+const C = { scene: new THREE.Scene() };
+(function(){ const s = C.scene; s.background = new THREE.Color('#1a1714');
+  s.add(new THREE.HemisphereLight('#fff6e8','#3a3028', 1.0)); const d = new THREE.DirectionalLight('#fff2dc', 2.0); d.position.set(-3,4,6); s.add(d);
+  C.tex = concreteTex(true, 70);
+  const geo = new THREE.PlaneGeometry(8,8,120,120); const pos = geo.attributes.position; setSeed(2);
+  for(let i=0;i<pos.count;i++){ pos.setZ(i, .04*Math.sin(pos.getX(i)*7)*Math.cos(pos.getY(i)*6) + .02*Math.sin(pos.getX(i)*23+pos.getY(i)*17)); } geo.computeVertexNormals();
+  C.slab = mesh(geo, std('#ffffff',{map:C.tex, roughness:.95}), 0,0,0, s);
+  // highlight rings on clasts (positions in texture space -> plane coords)
+  setSeed(11); for(let i=0;i<9000;i++){ rnd(); rnd(); rnd(); rnd(); rnd(); } // keep same sequence as texture (approximation not needed)
+  C.marks = [[-1.15,.55],[.9,1.3],[.35,-.7],[-.6,-1.6],[1.6,-.2],[-1.9,1.9],[0,.4]].map(([x,y])=>{ const g = glowSprite('#fff4c8', .9, 0); g.position.set(x,y,.12); s.add(g);
+    const c = mesh(new THREE.SphereGeometry(.09,16,12), std('#f8f4ea',{roughness:.4, emissive:'#fff2c0', emissiveIntensity:0}), x,y,.05, s); c.scale.z=.5; return {g,c}; });
+  C.cam = new THREE.PerspectiveCamera(40, W/H, .1, 50);
+})();
+
+// =================== SET X: cross-section ===================
+const X = { scene: new THREE.Scene() };
+(function(){ const s = X.scene; s.background = bg([[0,'#14161c'],[1,'#22252e']]);
+  s.add(new THREE.HemisphereLight('#ffffff','#303038', 1.1)); const d = new THREE.DirectionalLight('#fff', 1.8); d.position.set(-2,3,6); s.add(d); const r = new THREE.DirectionalLight('#8fb8ff', 1.2); r.position.set(4,1,-3); s.add(r);
+  const tex = concreteTex(false); const mat = std('#ffffff',{map:tex, roughness:.95});
+  X.block = new THREE.Group(); s.add(X.block);
+  mesh(new THREE.BoxGeometry(3,3.8,1.2), mat, 0,0,0, X.block);
+  const path = crackPath(0, 1.9, -1.9, 26, .22, 8); X.path = path;
+  X.crack = makeCrack(X.block, path, .605);
+  // water inside crack: clipped copy of crack shape
+  X.waterPlane = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+  X.water = makeCrack(X.block, path, .607, '#3aa0ff'); X.water.m.material.clippingPlanes = [X.waterPlane]; X.water.m.material.opacity = .9;
+  // lime clast sitting on the crack path around y=.2
+  const ci = 12; X.clastPos = V(path[ci][0]+.05, path[ci][1], .6);
+  X.clast = mesh(new THREE.SphereGeometry(.3,24,16), std('#f6f2e6',{roughness:.5, emissive:'#fff0c8', emissiveIntensity:0}), X.clastPos.x, X.clastPos.y, X.clastPos.z, X.block); X.clast.scale.z = .45;
+  X.clastGlow = glowSprite('#fff3c4', 1.4, 0); X.clastGlow.position.copy(X.clastPos).add(V(0,0,.2)); X.block.add(X.clastGlow);
+  // dissolving particles
+  X.parts = []; setSeed(4); for(let i=0;i<40;i++){ const p = mesh(new THREE.SphereGeometry(.025,6,4), basic('#ffffff',{transparent:true, opacity:0}), 0,0,.62, X.block); p.userData = {a:R(0,6.28), r:R(.1,.9), sp:R(.3,1), dy:R(-1.4,1.4)}; X.parts.push(p); }
+  // crystals growing along path
+  X.crystals = []; for(let i=0;i<path.length;i++) for(let j=0;j<3;j++){ const c = mesh(new THREE.OctahedronGeometry(.07), std('#ffffff',{roughness:.2, metalness:.1, emissive:'#cfe8ff', emissiveIntensity:.3}), path[i][0]+R(-.04,.04), path[i][1]+R(-.06,.06), .62, X.block); c.rotation.set(R(0,3),R(0,3),R(0,3)); c.userData = {k: i/path.length, d: R(0,.15)}; c.scale.setScalar(0); X.crystals.push(c); }
+  X.drops = []; for(let i=0;i<3;i++){ const dd = mesh(new THREE.SphereGeometry(.07,10,8), std('#55b4ff',{roughness:.1, transparent:true, opacity:.9}), path[0][0], 2.4, .6, X.block); dd.scale.y = 1.4; X.drops.push(dd); }
+  X.cam = new THREE.PerspectiveCamera(45, W/H, .1, 50);
+})();
+
+// =================== SET L: lab comparison ===================
+const L = { scene: new THREE.Scene() };
+(function(){ const s = L.scene; s.background = bg([[0,'#e9eef3'],[1,'#c9d3dc']]);
+  s.add(new THREE.HemisphereLight('#ffffff','#9aa4ad', 1.3)); const d = new THREE.DirectionalLight('#fff', 1.6); d.position.set(2,4,6); s.add(d);
+  const table = mesh(new THREE.BoxGeometry(12,.3,5), std('#f4f4f2',{roughness:.4}), 0,-2.35,0, s);
+  L.samples = [-1.55, 1.55].map((x,i)=>{ const g = new THREE.Group(); g.position.set(x,0,0); s.add(g);
+    mesh(new THREE.CylinderGeometry(1.05,1.05,3.2,40), std('#ffffff',{map:concreteTex(i===0, 40), roughness:.95}), 0,-.6,0, g).rotation.y = -.4;
+    const path = crackPath(0, 1.0, -2.2, 16, .12, 20+i);
+    const cr = makeCrack(g, path, 1.06); const crys = [];
+    setSeed(30+i); for(let k=0;k<path.length;k++) for(let j=0;j<2;j++){ const c = mesh(new THREE.OctahedronGeometry(.05), std('#ffffff',{emissive:'#d8ecff', emissiveIntensity:.3}), path[k][0]+R(-.03,.03), path[k][1]+R(-.04,.04), 1.08, g); c.scale.setScalar(0); c.userData={k:k/path.length}; crys.push(c); }
+    const tube = mesh(new THREE.CylinderGeometry(.12,.12,1.4,12), std('#bfe3ff',{transparent:true, opacity:.5, roughness:.1}), path[0][0],1.6,.95, g);
+    const drops = []; for(let k=0;k<5;k++){ const dd = mesh(new THREE.SphereGeometry(.07,10,8), std('#3aa0ff',{roughness:.1}), 0,-2.3,1.1, g); dd.scale.y = 1.4; drops.push(dd); }
+    const puddle = mesh(new THREE.CircleGeometry(.6,24), std('#3aa0ff',{roughness:.1, transparent:true, opacity:.7}), 0,-2.19,1.5, g); puddle.rotation.x = -Math.PI/2;
+    return {g, path, cr, crys, drops, puddle}; });
+  L.cam = new THREE.PerspectiveCamera(45, W/H, .1, 50);
+})();
+
+// =================== SET I: Pantheon interior (close) ===================
+const I = { scene: new THREE.Scene() };
+(function(){ const s = I.scene; s.background = new THREE.Color('#9ec9ff');
+  s.add(new THREE.HemisphereLight('#fff4e0','#5a4a38', 1.1)); s.add(new THREE.AmbientLight('#ffe8c8', .35));
+  const coff = canvasTex(1024,512,(g,w,h)=>{ g.fillStyle='#a89f90'; g.fillRect(0,0,w,h); const cols = 28, rows = 5;
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){ const cw = w/cols, ch = h/rows*.92; const x = c*cw, y = r*h/rows; const k = 1 - r*.12;
+      for(let j=0;j<3;j++){ const ins = (j+1)*cw*.1*k; const l = 150 - j*22; g.fillStyle=`rgb(${l+20},${l+12},${l})`; g.fillRect(x+ins, y+ins*.8, cw-2*ins, ch-2*ins*.8); } } });
+  const dome = mesh(new THREE.SphereGeometry(6,64,32,0,Math.PI*2,0.14,Math.PI/2-0.14), std('#ffffff',{map:coff, side:THREE.BackSide, roughness:.9}), 0,4,0, s);
+  const wall = mesh(new THREE.CylinderGeometry(6,6,4,64,1,true), std('#ffffff',{map:stoneTex([6,1]), side:THREE.BackSide}), 0,2,0, s);
+  const floor = mesh(new THREE.CircleGeometry(6,64), std('#c9b89a',{map:stoneTex([6,6],false)}), 0,0,0, s); floor.rotation.x = -Math.PI/2;
+  const beamL = new THREE.SpotLight('#fff1d0', 900, 30, .16, .4, 1.2); beamL.position.set(0,10,0); beamL.target.position.set(2.2,0,-1.5); s.add(beamL, beamL.target);
+  const beam = mesh(new THREE.CylinderGeometry(.85,1.3,10.5,32,1,true), new THREE.MeshBasicMaterial({color:'#fff2cc', transparent:true, opacity:.14, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}), 1.1,5,-.75, s);
+  beam.lookAt(2.2,0,-1.5); beam.rotateX(Math.PI/2); I.beam = beam;
+  const spot = mesh(new THREE.CircleGeometry(1.3,32), new THREE.MeshBasicMaterial({color:'#fff0c8', transparent:true, opacity:.55, blending:THREE.AdditiveBlending, depthWrite:false}), 2.2,.01,-1.5, s); spot.rotation.x = -Math.PI/2;
+  I.dust = []; setSeed(6); for(let i=0;i<60;i++){ const d = glowSprite('#fff6dc', .08, .7); d.userData = {y:R(0,9), r:R(0,.9), a:R(0,6.28), sp:R(.05,.2)}; s.add(d); I.dust.push(d); }
+  I.cam = new THREE.PerspectiveCamera(60, W/H, .1, 60);
+})();
+
+// =================== timeline & shots ===================
+const {at, aw, END} = timeline(WORDS);
+const KEY = new Set(['reparar','grietas','panteón','mil','años','cúpula','concreto','pie','manchitas','blancas','error','mezcla','2023','mit','cal','grieta','agua','disuelve','cristalizar','sellando','fisura','laboratorio','cerraron','solas','semanas','secretos','construcción']);
+const captions = makeCaptions(WORDS, KEY);
+const tPan = at(['el','panteón'])-.05, tSig = at(['durante','siglos'])-.05, tMit = at(['pero','en'])-.05, tAbre = at(['cuando','se','abre'])-.05, tLab = at(['en','el','laboratorio'])-.05, tEnd = at(['y','nosotros'])-.05;
+const tRep = aw('reparar'), tMil = aw('mil'), tCup = aw('cúpula'), tErr = aw('error'), tFrag = aw('fragmentos'), tGri = aw('grieta'), tAgua = aw('agua'), tDis = aw('disuelve'), tCri = aw('cristalizar'), tSel = aw('sellando'), tCerr = aw('cerraron'), tSem = aw('semanas'), t2023 = aw('2023');
+window.TIMES = {tPan,tSig,tMit,tAbre,tLab,tEnd,END};
+
+function shotHook(t){ const d = tPan;
+  const k = ease(t/d); A.cam.position.set(lerp(-4, 0, k), lerp(4.5, 2.5, k), lerp(16, 3.6, k)); A.cam.lookAt(lerp(-1,0,k), lerp(3.5,2.5,k), 0);
+  const grow = easeOut(prog(t, .5, 1.8)); const seal = ease(prog(t, tRep+.2, tRep+1.8));
+  A.crack.update(grow, .055*(1-seal), 1, pulse(t, tRep+.9, 1.1)*.9, .03);
+  return {scene:A.scene, cam:A.cam, exposure:1.05, over:(T)=>{ if(seal>.95) popLabel('✓', W*.5, H*.7, 90, '#9be15d', T, tRep+1.8); }}; }
+function shotPan(t, T){ const d = tSig - tPan; const a = -0.5 + t*.09;
+  const r = lerp(36, 28, ease(t/d)); P.cam.position.set(Math.sin(a)*r, lerp(6, 11, ease(t/d)), Math.cos(a)*r); P.cam.lookAt(0,4,2);
+  const hl = prog(T, tCup, tCup+.4); P.ring.material.opacity = hl*(.6+.4*Math.sin(T*6)); P.dome.material.emissive = new THREE.Color('#ffcf70'); P.dome.material.emissiveIntensity = hl*.25;
+  return {scene:P.scene, cam:P.cam, exposure:1.05, over:(T)=>{
+    if(T > tMil - .1){ const n = Math.round(lerp(0, 1900, easeOut(prog(T, tMil-.1, tMil+.9)))); const a = prog(T, tMil-.1, tMil+.1) * (1-prog(T, tCup-.3, tCup));
+      label(`${Math.floor(n/1000)}.${String(n%1000).padStart(3,'0')}`, W/2, H*.7, 110, '#fff', a); label('años en pie', W/2, H*.7+76, 36, '#ffe3a3', a); }
+    if(T > tCup){ const a = easeOut(prog(T, tCup, tCup+.3)); pill('CÚPULA DE 43 m', W/2, H*.7, 38, 'rgba(0,0,0,.55)', '#ffd166', a); label('sin una sola varilla de acero', W/2, H*.7+72, 34, '#fff', a, 500); }
+  }}; }
+function shotClose(t, T){ const d = tMit - tSig; const k = ease(t/d);
+  C.cam.position.set(lerp(1.2,-.4,k), lerp(-.8,.4,k), lerp(5,3.2,k)); C.cam.lookAt(lerp(.6,-.4,k), lerp(-.3,.3,k), 0);
+  C.marks.forEach(m=>{ m.g.material.opacity = 0; m.c.material.emissiveIntensity = 0; });
+  return {scene:C.scene, cam:C.cam, exposure:1.0, over:(T)=>{
+    // magnifier over the frame
+    const a = easeOut(prog(T, tSig+.8, tSig+1.2)); if(a>0){ const [cx, cy] = project(C.marks[6].c.position, C.cam); const r = 170*a; ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,r,0,6.28); ctx.clip(); ctx.drawImage(out, cx-r/2, cy-r/2, r, r, cx-r, cy-r, 2*r, 2*r); ctx.restore();
+      ctx.save(); ctx.strokeStyle='#e8e2d4'; ctx.lineWidth=14; ctx.beginPath(); ctx.arc(cx,cy,r,0,6.28); ctx.stroke(); ctx.lineWidth=26; ctx.lineCap='round'; ctx.strokeStyle='#5a3d2b'; ctx.beginPath(); ctx.moveTo(cx+r*.72, cy+r*.72); ctx.lineTo(cx+r*1.35, cy+r*1.35); ctx.stroke(); ctx.restore(); }
+    if(T > tErr - .05){ const e = easeOut(prog(T, tErr-.05, tErr+.2)); ctx.save(); ctx.translate(W/2, H*.8); ctx.rotate(-.12); const s = 1 + .5*(1-e); ctx.scale(s,s); ctx.globalAlpha = e; ctx.strokeStyle='#ff4757'; ctx.lineWidth=7; rr(-230,-52,460,104,14); ctx.stroke(); ctx.restore(); label('¿ERROR DE MEZCLA?', W/2, H*.8, 40, '#ff4757', e); }
+  }}; }
+function shotMit(t, T){ const d = tAbre - tMit; const k = ease(t/d);
+  C.cam.position.set(lerp(-.4,-.9,k), lerp(.4,.5,k), lerp(3.2,2.3,k)); C.cam.lookAt(lerp(-.4,-.8,k), .45, 0);
+  const hl = prog(T, tFrag-.2, tFrag+.3); C.marks.forEach((m,i)=>{ const p = .6 + .4*Math.sin(T*5 + i); m.g.material.opacity = hl*.9*p; m.c.material.emissiveIntensity = hl*.6; });
+  return {scene:C.scene, cam:C.cam, exposure:1.0, over:(T)=>{
+    pill('2023 · MIT', W/2, H*.33, 40, '#a31f34', '#fff', easeOut(prog(T, t2023, t2023+.3)));
+    if(T > tFrag - .2){ const a = easeOut(prog(T, tFrag-.2, tFrag+.2)); const [x,y] = project(C.marks[0].c.position, C.cam);
+      ctx.save(); ctx.globalAlpha=a; ctx.strokeStyle='#fff'; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(x, y+30); ctx.lineTo(x+40, H*.72-40); ctx.stroke(); ctx.restore();
+      label('FRAGMENTOS DE CAL', W/2, H*.72, 46, '#fff4c8', a); label('(no era un error)', W/2, H*.72+52, 30, '#fff', a, 500); }
+  }}; }
+function shotX(t, T){ const d = tLab - tAbre;
+  X.cam.position.set(lerp(2.2, .6, ease(t/d)), lerp(.8, .2, ease(t/d)), lerp(7.6, 6.2, ease(t/d))); X.cam.lookAt(0,0,0); X.block.rotation.y = lerp(-.25, -.08, t/d);
+  const open = easeOut(prog(T, tGri-.25, tGri+.6)); const seal = ease(prog(T, tCri, tSel+.6));
+  const hw = .13 * open * (1 - seal*.97);
+  X.crack.update(open, hw, 1);
+  const wf = prog(T, tAgua-.35, tAgua+.9); // clip so water fills from top downward: keep y >= 1.9 - 3.8*wf  => normal (0,1,0), constant = -(1.9-3.8*wf)
+  X.waterPlane.normal.set(0,1,0); X.waterPlane.constant = -(1.95 - 3.9*wf);
+  X.water.update(open, hw*.75, .85*(1 - seal));
+  const dis = prog(T, tDis-.1, tDis+1.0); X.clast.scale.set(1-dis*.75, 1-dis*.75, .45*(1-dis*.75)); X.clast.material.emissiveIntensity = pulse(T, tDis+.3, .8)*.6;
+  X.clastGlow.material.opacity = pulse(T, tDis+.4, .9)*.8;
+  X.parts.forEach(p=>{ const u = p.userData; const k = clamp((T - tDis)*u.sp*.9, 0, 1); const fade = (k>0 && k<1) ? Math.sin(k*Math.PI) : 0;
+    p.position.set(X.clastPos.x + Math.cos(u.a)*u.r*(1-k) + (X.path[Math.round(clamp((1.9 - (X.clastPos.y + u.dy*k))/3.8,0,1)*(X.path.length-1))][0] - X.clastPos.x)*k, X.clastPos.y + Math.sin(u.a)*u.r*(1-k) + u.dy*k, .63); p.material.opacity = fade; });
+  X.crystals.forEach(c=>{ const g = clamp((seal*1.25 - c.userData.k*.25 - c.userData.d)*3, 0, 1); c.scale.setScalar(g*(0.8+.4*Math.sin(c.id))); });
+  X.drops.forEach((dd,i)=>{ const ph = ((T - tAgua + .4)*1.4 + i/3) % 1; dd.visible = T > tAgua - .4 && T < tDis + .6; dd.position.set(X.path[0][0], lerp(2.8, 1.95, ph), .62); });
+  return {scene:X.scene, cam:X.cam, exposure:1.1, over:(T)=>{
+    const lab = (txt, a, col) => pill(txt, W/2, H*.79, 34, 'rgba(0,0,0,.55)', col, a);
+    if(T < tAgua) lab('1 · SE ABRE UNA GRIETA', easeOut(prog(T, tGri-.2, tGri+.1)), '#fff');
+    else if(T < tDis) lab('2 · ENTRA EL AGUA', 1, '#7cc4ff');
+    else if(T < tCri) lab('3 · LA CAL SE DISUELVE', 1, '#fff4c8');
+    else lab('4 · CRISTALIZA Y SELLA', 1, '#b8f0ff');
+    if(T > tSel + .4) popLabel('SELLADA', W/2, H*.68, 64, '#9be15d', T, tSel+.4);
+  }}; }
+function shotLab(t, T){ const d = tEnd - tLab; L.cam.position.set(0, .2, lerp(11.5, 10.5, t/d)); L.cam.lookAt(0,-.4,0);
+  const days = clamp((T - tLab - .4)/(tSem - tLab - .2), 0, 1);
+  L.samples.forEach((s,i)=>{ const roman = i===0; const seal = roman ? ease(prog(days, .35, 1)) : 0;
+    s.cr.update(1, .07*(1 - seal*.97), 1); s.crys.forEach(c=>{ c.scale.setScalar(roman ? clamp((seal*1.3 - c.userData.k*.3)*2.5,0,1) : 0); });
+    const flow = roman ? 1 - prog(days, .7, .95) : 1;
+    s.drops.forEach((dd,k)=>{ const ph = ((T*1.6) + k/5) % 1; dd.visible = flow > .05 && (k/5) < flow + .01; dd.position.set(s.path[s.path.length-1][0], lerp(-2.25, -2.95, ph) + .6, 1.1 + ph*.3); });
+    s.puddle.scale.setScalar(lerp(.3, roman ? .6 : 1.0, days)); });
+  return {scene:L.scene, cam:L.cam, exposure:1.0, over:(T)=>{
+    const a = prog(T, tLab+.1, tLab+.4);
+    pill('ROMANO', W*.29, H*.3, 32, '#c0392b', '#fff', a); pill('MODERNO', W*.71, H*.3, 32, '#34495e', '#fff', a);
+    const n = Math.round(days*14); label(`DÍA ${n}`, W/2, H*.84, 70, '#1d2a38', a); bar(W*.2, H*.88, W*.6, 16, days, '#c0392b', a);
+    if(days > .97){ popLabel('✓', W*.29, H*.38, 80, '#27ae60', T, tLab + .4 + (tSem - tLab - .2)); popLabel('✕', W*.71, H*.38, 80, '#e74c3c', T, tLab + .5 + (tSem - tLab - .2)); }
+  }}; }
+function shotEnd(t, T){ const d = END - tEnd; const k = ease(t/d);
+  I.cam.position.set(lerp(-4.2,-3.4,k), lerp(1.4,1.6,k), lerp(3.2,2.6,k)); I.cam.lookAt(lerp(1.5,0,k), lerp(3.2,9.5,k), lerp(-1,-.2,k));
+  I.dust.forEach(p=>{ const u = p.userData; const y = (u.y + T*u.sp*4) % 9.5; p.position.set(lerp(2.2,1,y/10) + Math.cos(u.a+T*.3)*u.r, 9.5 - y, lerp(-1.5,-.7,y/10) + Math.sin(u.a+T*.3)*u.r); });
+  return {scene:I.scene, cam:I.cam, exposure:1.15, over:(T)=>{ const a = easeOut(prog(T, aw('secretos')-.1, aw('secretos')+.3)); label('¿Qué otros secretos', W/2, H*.74, 46, '#fff', a); label('esconden sus muros?', W/2, H*.74+58, 46, '#ffd166', a); }}; }
+
+const SHOTS = [[0,shotHook],[tPan,shotPan],[tSig,shotClose],[tMit,shotMit],[tAbre,shotX],[tLab,shotLab],[tEnd,shotEnd]];
+install(SHOTS, END, captions);
+</script>
+</body></html>
