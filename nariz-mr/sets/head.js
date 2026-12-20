@@ -13,9 +13,25 @@ export function makeHead() {
   const head = new THREE.Group();
   const skin = std('#f3bf9a', { roughness: 0.55 }), skinDark = std('#ecac85', { roughness: 0.55 }), hair = std('#4a2e1e', { roughness: 0.65 });
   // face: slightly narrower toward a soft chin
-  const face = mesh(new THREE.SphereGeometry(1, 64, 48), skin, 0, 0, 0, head); face.scale.set(0.92, 1.1, 0.95);
+  // face with a defined jaw: the lower half of the sphere is squared off (wide jaw angles, flat chin)
+  const fg = new THREE.SphereGeometry(1, 96, 64), pa = fg.attributes.position;
+  for (let i = 0; i < pa.count; i++) {
+    let x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+    if (y < 0) {
+      // target half-width: cheeks -> crisp jaw angle at y=-0.55 -> narrow square chin
+      const c = Math.max(0.05, Math.sqrt(Math.max(0, 1 - y * y)));
+      const w = y > -0.55 ? M.lerp(1.0, 0.97, -y / 0.55) : M.lerp(0.97, 0.42, M.E.inCubic(M.clamp((-y - 0.55) / 0.35)));
+      const front = M.clamp((z + 0.3) / 0.9);
+      x *= M.lerp(1, w / c, front);
+      if (y < -0.86) y = -0.86 + (y + 0.86) * 0.15;
+    }
+    pa.setXYZ(i, x, y, z);
+  }
+  fg.computeVertexNormals();
+  const face = mesh(fg, skin, 0, 0, 0, head); face.scale.set(0.88, 1.12, 0.95);
+  // a soft chin line and jaw shading
   // cheeks with a little blush
-  [-1, 1].forEach((s) => { const c = mesh(new THREE.SphereGeometry(0.16, 20, 14), std('#f29a8a', { transparent: true, opacity: 0.45, roughness: 0.8 }), s * 0.52, -0.2, 0.74, head); c.scale.set(1.2, 0.7, 0.4); });
+  [-1, 1].forEach((s) => { const c = mesh(new THREE.SphereGeometry(0.16, 20, 14), std('#f29a8a', { transparent: true, opacity: 0.45, roughness: 0.8 }), s * 0.45, -0.2, 0.76, head); c.scale.set(1.1, 0.65, 0.4); });
   // hair: cap + layered swept quiff (several locks, not one blob)
   const cap = mesh(new THREE.SphereGeometry(1.03, 64, 32, 0, Math.PI * 2, 0, Math.PI * 0.44), hair, 0, 0.08, -0.06, head); cap.rotation.x = -0.5; cap.scale.set(0.97, 1, 1);
   // one big swept quiff over the forehead, plus a soft back volume
