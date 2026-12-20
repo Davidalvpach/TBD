@@ -11,7 +11,7 @@ export const cam = () => new THREE.PerspectiveCamera(40, M.W / M.H, 0.1, 200);
 // expression: { blinkL, blinkR (0 open .. 1 closed), brow (-1 frown .. 1 raised), mouth (0 smile .. 1 open 'O'), look: [x, y] }
 export function makeHead() {
   const head = new THREE.Group();
-  const skin = std('#f3bf9a', { roughness: 0.55 }), skinDark = std('#ecac85', { roughness: 0.55 }), hair = std('#4a2e1e', { roughness: 0.65 });
+  const skin = std('#f3bf9a', { roughness: 0.55 }), skinDark = std('#ecac85', { roughness: 0.55, emissive: '#ffc53d', emissiveIntensity: 0 }), hair = std('#4a2e1e', { roughness: 0.65 });
   // face: slightly narrower toward a soft chin
   // face with a defined jaw: the lower half of the sphere is squared off (wide jaw angles, flat chin)
   const fg = new THREE.SphereGeometry(1, 96, 64), pa = fg.attributes.position;
@@ -74,11 +74,12 @@ export function makeHead() {
   mesh(new THREE.SphereGeometry(1.1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), std('#ffc53d', { roughness: 0.85 }), 0, -2.0, -0.05, head).scale.set(1.25, 0.8, 0.9);
   mesh(new THREE.TorusGeometry(0.42, 0.1, 12, 32), std('#f0a81e', { roughness: 0.85 }), 0, -1.38, 0.0, head).rotation.x = Math.PI / 2 - 0.15;
 
-  head.setExpr = ({ blinkL = 0, blinkR = 0, brow = 0, mouth = 0, look = [0, 0] } = {}) => {
+  head.noseMat = skinDark;
+  head.setExpr = ({ blinkL = 0, blinkR = 0, brow = 0, mouth = 0, look = [0, 0], cross = 0 } = {}) => {
     head.eyes.forEach((e) => { const b = e.s < 0 ? blinkL : blinkR; const k = M.clamp(b);
       e.lid.rotation.x = M.lerp(-1.25, 0, k); e.lidLo.rotation.x = M.lerp(1.25, 0.05, k);
       e.brow.position.y = 0.34 + brow * 0.07; e.brow.rotation.z = Math.PI / 2 + e.s * (0.12 + brow * -0.15);
-      e.iris.rotation.set(-look[1] * 0.4, look[0] * 0.5, 0); });
+      e.iris.rotation.set(-look[1] * 0.4, look[0] * 0.5 - e.s * cross * 0.85, 0); });
     smile.visible = mouth < 0.5; oh.visible = mouth >= 0.5; oh.scale.set(0.9, 1.2 * mouth, 0.4);
   };
   head.setExpr();
@@ -92,6 +93,11 @@ export function headSet() {
   const key = new THREE.DirectionalLight('#fff2e0', 2.4); key.position.set(-3, 4, 5); scene.add(key);
   const rim = new THREE.DirectionalLight('#8fb4ff', 2.0); rim.position.set(4, 2, -4); scene.add(rim);
   const head = makeHead(); scene.add(head);
+  // vision cones: one per eye, pointing forward, wide enough to contain the nose
+  const coneMat = new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const cones = head.eyes.map((e) => { const g = new THREE.Group(); e.g.add(g);
+    const c = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4, 40, 1, true), coneMat); c.rotation.x = -Math.PI / 2; c.position.z = 2.05; c.rotation.y = 0; g.add(c);
+    g.rotation.set(0.32, -e.s * 0.12, 0); return g; });
   const camera = cam();
   return { scene, camera, head,
     // o.cam [pos, target]; o.yaw head turn; o.expr expression
@@ -99,6 +105,8 @@ export function headSet() {
       head.rotation.set(o.pitch || 0, o.yaw || 0, o.roll || 0);
       head.position.y = 0.02 * Math.sin(t * 1.6);
       head.setExpr(o.expr || {});
+      const ck = o.cones || 0; cones.forEach((g) => { g.visible = ck > 0.01; g.scale.set(0.55 * ck, 0.55 * ck, 0.8 * ck); }); coneMat.opacity = 0.2 * Math.min(1, ck);
+      head.noseMat.emissiveIntensity = o.glow || 0;
       camera.position.set(...o.cam[0]); camera.lookAt(...o.cam[1]);
     } };
 }
