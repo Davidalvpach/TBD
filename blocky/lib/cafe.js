@@ -147,13 +147,14 @@ export function buildCafe(scene, { ambient = 1, sunScale = 1 } = {}) {
     lamps.push({ bulb, light });
   }
 
+  let outside, sky; // door / window backdrops (episodes recolor them for night, rain…)
   // ---------- door with bell (left wall) ----------
   const doorHinge = new THREE.Group(); doorHinge.position.set(X0 + 0.06, 0, 0.65); set.add(doorHinge);
   {
     const frameM = woodDark;
     const fTop = rbox(0.14, 0.16, 1.4, 0.04, frameM); fTop.position.set(X0 + 0.07, 2.5, 1.3); set.add(fTop);
     for (const z of [0.6, 2.0]) { const f = rbox(0.14, 2.5, 0.12, 0.04, frameM); f.position.set(X0 + 0.07, 1.25, z); set.add(f); }
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.5), new THREE.MeshBasicMaterial({ color: 0xbfe8ff }));
+    outside = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.5), new THREE.MeshBasicMaterial({ color: 0xbfe8ff }));
     outside.position.set(X0 - 0.01, 1.25, 1.3); outside.rotation.y = Math.PI / 2; set.add(outside);
     const door = rbox(0.1, 2.4, 1.3, 0.05, mat(0x3fa38c, 0.5)); door.position.set(0, 1.2, 0.65); doorHinge.add(door);
     const win = new THREE.Mesh(new THREE.CircleGeometry(0.28, 32), new THREE.MeshStandardMaterial({ color: 0xcdefff, emissive: 0x9fdcff, emissiveIntensity: 0.6, roughness: 0.1 }));
@@ -172,7 +173,7 @@ export function buildCafe(scene, { ambient = 1, sunScale = 1 } = {}) {
   const blinds = [];
   {
     const wz = 1.6, wy = 2.1, ww = 1.8, wh = 1.5;
-    const sky = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), new THREE.MeshBasicMaterial({ color: 0xbfe8ff }));
+    sky = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), new THREE.MeshBasicMaterial({ color: 0xbfe8ff }));
     sky.position.set(X1 - 0.01, wy, wz); sky.rotation.y = -Math.PI / 2; set.add(sky);
     for (const [dy, dz, w, h] of [[wh / 2, 0, 0.12, ww + 0.2], [-wh / 2, 0, 0.12, ww + 0.2]]) { const f = rbox(0.14, w, h, 0.04, woodDark); f.position.set(X1 - 0.07, wy + dy, wz + dz); set.add(f); }
     for (const dz of [-ww / 2, ww / 2]) { const f = rbox(0.14, wh, 0.12, 0.04, woodDark); f.position.set(X1 - 0.07, wy, wz + dz); set.add(f); }
@@ -214,7 +215,7 @@ export function buildCafe(scene, { ambient = 1, sunScale = 1 } = {}) {
   sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.02; scene.add(sun);
 
   const api = {
-    set, machine, gauge, warn, warnLight, steam, stove, lamps, doorHinge, bell, blinds, makeCup, counterTopY,
+    set, machine, gauge, doorSky: outside, windowSky: sky, warn, warnLight, steam, stove, lamps, doorHinge, bell, blinds, makeCup, counterTopY,
     // power: 1 = lights on, 0 = blackout
     setPower(v) {
       lamps.forEach(l => { l.light.intensity = 6 * v; l.bulb.material.emissiveIntensity = 2 * v; });

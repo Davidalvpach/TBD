@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+// Café Blocky – Episodio 2 «La cafetera» (75 s). Timings match episodios/ep02-guion-voces.md.
+import * as THREE from 'three';
+import { createCharacter } from './lib/character.js';
+import { buildCafe } from './lib/cafe.js';
+import { newMachine, rainGlassTexture, rainSystem, buildStreet, techCap, clipboard, toolbox, wrench, umbrella, cardboardBox, bandage, heartFoam, juiceGlass, envelope, rag } from './lib/ep2.js';
+import { lerp, ease, easeOutBack, seg, spring, pulse, textTexture, rng, LOOK } from './lib/common.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+LOOK.lowpoly = true; // faceted, matte, cinematic low-poly look
+
+const W = 720, H = 1280;
+const STYLE = { ambient: 0.16, sun: 0.35, key: 2.2, fogNear: 3.5, fogFar: 13, exposure: 0.92, fovScale: 0.85, aperture: 0.02, maxblur: 0.007 };
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = STYLE.exposure;
+document.body.appendChild(renderer.domElement);
+
+const EX_ = 40;
+const BROWN = new THREE.Color(0x0a0b12), NAVY = new THREE.Color(0x070b16);
+const scene = new THREE.Scene();
+scene.background = BROWN.clone();
+const cafe = buildCafe(scene, { ambient: STYLE.ambient, sunScale: STYLE.sun });
+scene.fog = new THREE.Fog(0x0a0b12, STYLE.fogNear, STYLE.fogFar);
+// cool moonlight rim from the window side + floating dust
+const moon = new THREE.DirectionalLight(0x6f8cff, 0.9); moon.position.set(6, 5, -3); scene.add(moon);
+const moonOut = new THREE.DirectionalLight(0x6f8cff, 0.7); moonOut.position.set(EX_ - 4, 6, 6); moonOut.target.position.set(EX_, 0, 0); scene.add(moonOut, moonOut.target);
+function dustCloud(cx, cz, w, d, seed) {
+  const r = rng(seed), n = 220, base = [];
+  for (let i = 0; i < n; i++) base.push([cx + (r() - 0.5) * w, 0.3 + r() * 3.4, cz + (r() - 0.5) * d, r() * 6.28]);
+  const pos = new Float32Array(n * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffd9a8, size: 0.018, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  pts.frustumCulled = false; scene.add(pts);
+  return t => { base.forEach(([x, y, z, ph], i) => pos.set([x + Math.sin(t * 0.3 + ph) * 0.15, y + Math.sin(t * 0.2 + ph * 2) * 0.12, z + Math.cos(t * 0.25 + ph) * 0.15], i * 3)); geo.attributes.position.needsUpdate = true; };
+}
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.05, 60);
+scene.add(camera);
+const keyLight = new THREE.PointLight(0xfff0dc, 0, 0, 2);
+keyLight.position.set(0.55, 0.5, 0); camera.add(keyLight);
+{ const setP = cafe.setPower; cafe.setPower = v => { setP(v); keyLight.intensity = STYLE.key * v; }; }
+const TOP = cafe.counterTopY;
+const GRETA_SPOT = new THREE.Vector3(1.35, TOP, -0.4);
+
+// ---------------- the street (built far away, reached by cutting the camera) ----------------
+const EX = EX_;
+const street = buildStreet(scene, EX);
+const SW = street.SIDEWALK;
+const dustCafe = dustCloud(0, 1.0, 6, 6, 4), dustStreet = dustCloud(EX + 1, 2, 7, 5, 9);
+const rain = rainSystem(scene, new THREE.Vector3(EX + 0.5, 0, 1.6));
+const GRETA_OUT = new THREE.Vector3(EX + 2.15, SW, 1.45);
+
+// rain on the café's own window / door glass at night
+const windowRain = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.5), new THREE.MeshBasicMaterial({ map: rainGlassTexture(), transparent: true, depthWrite: false }));
+windowRain.position.set(3.18, 2.1, 1.6); windowRain.rotation.y = -Math.PI / 2; scene.add(windowRain);
+const DAY_SKY = new THREE.Color(0xbfe8ff), NIGHT_SKY = new THREE.Color(0x1a2a4a), DAWN_SKY = new THREE.Color(0xffa77a);
+
+// ---------------- cast ----------------
+const blocky = createCharacter({ antenna: true, apron: 0x8a5634 });
+scene.add(blocky.root);
+const glowFill = new THREE.PointLight(0xcfe9ff, 0, 3.2, 1.5); scene.add(glowFill);
+
+const mini = createCharacter({ color: 0x7ed957, accent: 0xeaffd8, scale: 0.45 });
+mini.root.position.set(-1.2, 0.9, 0.62); scene.add(mini.root);
+{
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 28), new THREE.MeshStandardMaterial({ color: 0xff9f43, roughness: 0.5 }));
+  seat.position.set(-1.2, 0.86, 0.62); seat.castShadow = true; scene.add(seat);
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.84, 10), new THREE.MeshStandardMaterial({ color: 0x8a5634 }));
+  leg.position.set(-1.2, 0.42, 0.62); scene.add(leg);
+}
+const miniCup = cafe.makeCup(0.07, 0.11, 0xffd23f); miniCup.userData.coffee.visible = true; scene.add(miniCup);
+
+const grande = createCharacter({ color: 0x9b6bff, accent: 0xf0e6ff, scale: 1.45 });
+scene.add(grande.root);
+
+const gris = createCharacter({ color: 0x9aa0a8, accent: 0xd5d9de, scale: 1.1, legLen: 0.8, torsoH: 0.78, browStyle: 'stern', hat: { color: 0x3d3f46 }, chestPanel: false, cheeks: false });
+scene.add(gris.root);
+const GRIS_SPOT = new THREE.Vector3(-0.3, 0, 0.8);
+
+const tech = createCharacter({ color: 0x5b7c99, accent: 0xdfe8f0, browStyle: 'stern', cheeks: false, chestPanel: false, legLen: 0.7 });
+techCap(tech); scene.add(tech.root);
+const TECH_SPOT = new THREE.Vector3(1.95, 0, 0.9);
+const board = clipboard(); board.position.set(0, -0.62, 0.2); board.rotation.x = -1.2; tech.armL.add(board);
+
+// ---------------- props ----------------
+const c3000 = newMachine(); scene.add(c3000);
+const C3_BACK = new THREE.Vector3(-0.55, 1.03, -2.02);
+const box = cardboardBox(); scene.add(box);
+const patch = bandage(); patch.position.set(-0.28, 0.5, 0.33); cafe.machine.add(patch);
+const outline = new THREE.Group(); scene.add(outline); // clean rectangle where Greta used to stand
+for (const [w, d, x, z] of [[1.0, 0.04, 0, 0.31], [1.0, 0.04, 0, -0.31], [0.04, 0.62, 0.5, 0], [0.04, 0.62, -0.5, 0]]) {
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+  s.rotation.x = -Math.PI / 2; s.position.set(x, 0, z); outline.add(s);
+}
+outline.position.set(GRETA_SPOT.x, TOP + 0.004, GRETA_SPOT.z);
+const grisCup = cafe.makeCup(0.085, 0.14, 0xffffff); grisCup.userData.coffee.visible = true; scene.add(grisCup);
+const heartCup = cafe.makeCup(0.085, 0.14, 0xffffff); heartCup.userData.coffee.visible = true;
+{ const h = heartFoam(0.075); h.position.y = 0.14 * 0.93 + 0.002; heartCup.add(h); }
+scene.add(heartCup);
+const juice = juiceGlass(); scene.add(juice);
+const floorEnv = envelope(); scene.add(floorEnv);
+const handEnv = envelope(); handEnv.position.set(0.0, -0.75, 0.22); handEnv.rotation.x = -1.35; blocky.armR.add(handEnv);
+const blockyRag = rag(); blockyRag.position.set(0, -0.68, 0.06); blocky.armR.add(blockyRag);
+const grisWrench = wrench(); grisWrench.position.set(0, -0.68, 0.12); grisWrench.rotation.x = -1.4; gris.armR.add(grisWrench);
+const grisBox = toolbox(); grisBox.position.set(0, -0.78, 0); gris.armL.add(grisBox);
+const umb = umbrella(); scene.add(umb);
+const sparks = [];
+for (let i = 0; i < 12; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe27a, toneMapped: false })); s.visible = false; scene.add(s); sparks.push(s); }
+const sparkLight = new THREE.PointLight(0xffd27a, 0, 2.5, 1.5); scene.add(sparkLight);
+const workLight = new THREE.PointLight(0xffc98a, 0, 4, 1.4); workLight.position.set(1.6, 2.9, -0.2); scene.add(workLight);
+const workBulb = cafe.lamps[2].bulb;
+
+// ---------------- post-processing: depth of field, bloom, grain + vignette ----------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+// guard: flat-shaded slivers can produce NaN pixels, which bloom/DOF would smear into black blocks
+composer.addPass(new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = min(c, vec4(30.0)); }`,
+}));
+const bokeh = new BokehPass(scene, camera, { focus: 2, aperture: STYLE.aperture, maxblur: STYLE.maxblur });
+composer.addPass(bokeh);
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.4, 0.45, 0.97));
+composer.addPass(new OutputPass());
+const grain = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    float rnd(vec2 c){ return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      c.rgb += (rnd(vUv * vec2(720.0, 1280.0) + fract(time) * 91.0) - 0.5) * 0.045;
+      float d = distance(vUv, vec2(0.5)); c.rgb *= mix(1.0, 0.35, smoothstep(0.32, 0.8, d));
+      gl_FragColor = c; }`,
+});
+composer.addPass(grain);
+
+// ---------------- HUD: subtitles + title cards (drawn after post, never blurred) ----------------
+const hud = new THREE.Scene(), hudCam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, -1, 1);
+function hudSprite() { const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, toneMapped: false, depthTest: false })); s.visible = false; hud.add(s); return s; }
+const subSprite = hudSprite(), titleSprite = hudSprite();
+const texCache = {};
+function subTex(text) {
+  return texCache['s' + text] ??= (() => {
+    const c = document.createElement('canvas'); c.width = 1240; c.height = 220; const g = c.getContext('2d');
+    g.font = '600 54px "DejaVu Sans", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const words = text.split(' '), lines = []; let line = '';
+    for (const w of words) { const tryL = line ? line + ' ' + w : w; if (g.measureText(tryL).width > 1100 && line) { lines.push(line); line = w; } else line = tryL; }
+    lines.push(line);
+    lines.forEach((l, i) => { const y = 110 + (i - (lines.length - 1) / 2) * 66;
+      g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = 14; g.fillStyle = '#ffffff'; g.fillText(l, 620, y); });
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+}
+const titleTex = s => texCache['t' + s] ??= textTexture(s, { w: 1024, h: 300, color: '#ffffff', font: '600 120px "DejaVu Sans", Arial, sans-serif', padding: 40 });
+const SUBS = [
+  [0.3, 2.8, 'Nunca debí dejarte ir…'],
+  [11.0, 14.0, 'Esto ya no sirve. Mejor compre una nueva.'], [14.3, 16.3, '¿Nueva? Pero… ¡es Greta!'],
+  [19.6, 23.6, '¡Hola! Soy la Cafetera 3000. ¡Café perfecto en tres segundos!'],
+  [26.6, 27.8, '…Está bien.'], [29.0, 30.2, '¡Sabe raro!'], [30.8, 32.6, '¡Gracias por su preferencia!'],
+  [33.0, 36.0, 'Todo era perfecto… pero nada sabía a nada.'], [40.3, 41.5, 'Greta…'],
+  [47.0, 49.8, 'Yo arreglaba radios… hace mucho tiempo.'], [51.5, 54.8, 'Esa noche… nadie durmió en el Café Blocky.'],
+  [65.0, 66.5, 'Esto. Esto sí es café.'], [66.9, 68.2, '¿Jugo de naranja?'], [72.0, 73.5, '¿Un… concurso?'],
+];
+function updateHud(t) {
+  subSprite.visible = false;
+  for (const [a, b, text] of SUBS) if (t >= a - 0.05 && t < b + 0.25) {
+    subSprite.visible = true; subSprite.material.map = subTex(text); subSprite.material.needsUpdate = true;
+    subSprite.material.opacity = Math.min(1, (t - a + 0.05) / 0.12, (b + 0.25 - t) / 0.15);
+    subSprite.scale.set(700, 124, 1); subSprite.position.set(0, H * 0.18, 0);
+  }
+}
+function showTitle(text, t, a, b) {
+  if (t < a || t > b) return;
+  titleSprite.visible = true; titleSprite.material.map = titleTex(text); titleSprite.material.needsUpdate = true;
+  const k = ease(seg(t, a, a + 0.5)), out = 1 - seg(t, b - 0.4, b);
+  titleSprite.scale.set(560, 560 * 300 / 1024, 1); titleSprite.position.set(0, H * 0.02, 0); titleSprite.material.opacity = k * out;
+}
+
+export const DURATION = 75;
+
+// ---------------- helpers ----------------
+function cam(px, py, pz, lx, ly, lz, fov = 40) { fov *= STYLE.fovScale; camera.position.set(px, py, pz); camera.lookAt(lx, ly, lz); bokeh.uniforms.focus.value = Math.hypot(px - lx, py - ly, pz - lz); if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } }
+const inWin = (t, a, b) => t >= a && t < b;
+function talk(c, t, a, b, type = 'smile', base = 0.2) {
+  if (!inWin(t, a, b)) return false;
+  const o = 0.5 + 0.5 * Math.sin((t - a) * 19) * Math.sin((t - a) * 7.3 + 1);
+  if (type === 'flat') c.setMouth(o > 0.55 ? 'o' : 'flat', 0); else c.setMouth(type, base + o * 0.7);
+  return true;
+}
+function blinkAt(c, t, times) { times.forEach(tb => { const b = seg(t, tb, tb + 0.18); if (b > 0 && b < 1) c.blink(Math.sin(b * Math.PI)); }); }
+function walkTo(c, t, t0, t1, from, to, rate = 8) {
+  const p = ease(seg(t, t0, t1));
+  c.root.position.lerpVectors(from, to, p);
+  if (t > t0 && t < t1) c.walk((t - t0) * rate, 0.5 * Math.min(1, (t - t0) * 3, (t1 - t) * 3));
+  return p;
+}
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const OFF = V(0, 0, 30);
+const tmp = new THREE.Vector3();
+function handPos(c, side = 'R') { const a = side === 'R' ? c.armR : c.armL; a.updateWorldMatrix(true, true); return a.userData.hand.getWorldPosition(new THREE.Vector3()); }
+
+function night(glow = 1) {
+  cafe.setPower(0); cafe.setBlinds(0);
+  blocky.setGlow(glow);
+  blocky.antennaKnob.getWorldPosition(tmp);
+  glowFill.position.set(tmp.x, tmp.y - 0.25, tmp.z + 0.75); glowFill.intensity = glow * 1.0;
+  blocky.antennaLight.intensity = glow * 4; blocky.antennaKnob.material.emissiveIntensity = glow * 1.6;
+}
+function outdoors() {
+  scene.background.copy(NAVY); scene.fog.color.copy(NAVY); scene.fog.near = 5; scene.fog.far = 20;
+  rain.lines.visible = true;
+}
+function puffs(list, t, t0, origin, n = 6, spread = 0.5) {
+  list.forEach((p, i) => {
+    if (i >= n) return;
+    const age = t - (t0 + i * 0.18);
+    if (age < 0 || age > 1.4) return;
+    p.visible = true;
+    p.position.set(origin.x + (p.userData.seed - 0.5) * spread + Math.sin(age * 3 + i) * 0.08, origin.y + age * 0.9, origin.z + (p.userData.seed - 0.4) * 0.3);
+    p.scale.setScalar(0.5 + age * 1.4); p.material.opacity = 0.7 * (1 - age / 1.4);
+  });
+}
+const sparkSeed = rng(77); const sparkDir = sparks.map(() => V(sparkSeed() - 0.5, sparkSeed() * 0.8 + 0.4, sparkSeed() * 0.8));
+function sparkBurst(t, t0, origin) {
+  const age = t - t0; if (age < 0 || age > 0.6) return;
+  sparks.forEach((s, i) => {
+    s.visible = true;
+    const d = sparkDir[i];
+    s.position.set(origin.x + d.x * age * 2.2, origin.y + d.y * age * 2.0 - 4 * age * age, origin.z + d.z * age * 2.0);
+    s.scale.setScalar(1 - age / 0.6);
+  });
+  sparkLight.position.copy(origin); sparkLight.intensity = Math.max(sparkLight.intensity, 4 * (1 - age / 0.6));
+}
+
+function update(t) {
+  // ---------- reset ----------
+  [blocky, mini, grande, gris, tech].forEach(c => c.reset());
+  titleSprite.visible = false;
+  dustCafe(t); dustStreet(t);
+  scene.background.copy(BROWN); scene.fog.color.copy(BROWN); scene.fog.near = STYLE.fogNear; scene.fog.far = STYLE.fogFar;
+  rain.lines.visible = false; rain.update(t);
+  street.glassRain.material.map.offset.y = t * 0.8; windowRain.material.map.offset.y = t * 0.8;
+  windowRain.visible = false; cafe.windowSky.material.color.copy(DAY_SKY); cafe.doorSky.material.color.copy(DAY_SKY);
+  cafe.setPower(1); cafe.setBlinds(0.55);
+  cafe.machine.visible = true; cafe.machine.position.copy(GRETA_SPOT); cafe.machine.rotation.set(0, 0, 0); cafe.machine.scale.setScalar(1);
+  cafe.gauge.userData.needle.rotation.z = 1.0;
+  cafe.steam.forEach(p => p.visible = false);
+  cafe.warn.material.emissiveIntensity = 0; cafe.warnLight.intensity = 0;
+  cafe.doorHinge.rotation.y = 0; cafe.bell.rotation.x = 0;
+  street.doorHinge.rotation.y = 0;
+  blocky.setGlow(0); glowFill.intensity = 0;
+  blocky.root.position.set(0.55, 0, -1.15); blocky.root.rotation.set(0, 0, 0);
+  mini.root.rotation.y = 0.35; mini.root.position.set(-1.2, 0.9, 0.62);
+  miniCup.position.set(-1.05, TOP, 0.05);
+  grande.root.position.copy(OFF);
+  gris.root.position.copy(OFF); gris.root.rotation.y = Math.PI;
+  tech.root.position.copy(OFF); tech.root.rotation.y = Math.PI;
+  c3000.visible = false; c3000.position.copy(GRETA_SPOT); c3000.rotation.set(0, 0, 0); c3000.scale.setScalar(1); c3000.userData.setFace('smile');
+  box.visible = false; patch.visible = t > 58.7; outline.visible = false;
+  grisCup.visible = false; heartCup.visible = false; juice.visible = false; floorEnv.visible = false; handEnv.visible = false;
+  blockyRag.visible = false; grisWrench.visible = false; grisBox.visible = false; umb.visible = false;
+  sparks.forEach(s => s.visible = false); sparkLight.intensity = 0; workLight.intensity = 0;
+  const idle = (c, ph) => { c.body.position.y += Math.sin(t * 3 + ph) * 0.012; c.head.rotation.z += Math.sin(t * 1.3 + ph) * 0.03; };
+  idle(mini, 1);
+  blinkAt(blocky, t, [4.4, 8.1, 12.6, 21.2, 25.1, 31.9, 37.3, 44.0, 53.2, 57.8, 63.1, 69.4]);
+  blinkAt(mini, t, [5.0, 9.6, 21.5, 34.1, 68.9]);
+  blinkAt(gris, t, [25.4, 29.9, 49.1, 55.6, 65.9]);
+  blinkAt(tech, t, [8.4, 12.2, 17.1]);
+
+  // =============== 0–3  HOOK: Greta in the rain, Blocky behind the glass ===============
+  if (t < 3) {
+    outdoors(); cafe.setPower(0);
+    cafe.machine.position.copy(GRETA_OUT); cafe.machine.rotation.set(0, -0.5, 0.09);
+    cafe.gauge.userData.needle.rotation.z = 2.3;
+    const wb = Math.sin(t * 4) > 0.3 ? 1 : 0; cafe.warn.material.emissiveIntensity = 1.5 * wb; cafe.warnLight.intensity = 1.2 * wb;
+    blocky.root.position.set(EX + 0.15, 0.01, -0.75); blocky.root.rotation.y = 0.25;
+    blocky.head.rotation.x = 0.12; blocky.look(0.5, -0.4); blocky.setMouth('flat', 0);
+    blocky.brows.forEach(b => { b.rotation.z = b.userData.side * 0.35; });
+    talk(blocky, t, 0.3, 2.8, 'flat');
+    const p = ease(seg(t, 0, 3));
+    cam(EX + lerp(3.2, 3.0, p), lerp(1.05, 1.15, p), lerp(4.6, 4.1, p), EX + lerp(0.5, 0.4, p), 1.35, -0.4, 46);
+    return;
+  }
+
+  // =============== 3–7  "UN DÍA ANTES…": happy morning with Greta ===============
+  showTitle('UN DÍA ANTES…', t, 3.3, 6.0);
+  if (t < 7) {
+    const pat = Math.abs(Math.sin(t * 5));
+    blocky.root.rotation.y = 0.5; blocky.armL.rotation.x = -1.3 - pat * 0.2; blocky.armL.rotation.z = 0.2;
+    blocky.setMouth('smile', 0.4); blocky.look(0.5, -0.2);
+    cafe.machine.position.y = TOP + Math.abs(Math.sin(t * 5 + 0.4)) * 0.015;
+    const p = ease(seg(t, 3, 7));
+    cam(0.3, lerp(2.5, 2.25, p), lerp(8.4, 6.4, p), 0.4, 1.7, -0.6);
+    return;
+  }
+
+  // =============== 7–10.2  the technician arrives ===============
+  const doorIn = ease(seg(t, 7.0, 7.5)) * (1 - ease(seg(t, 8.6, 9.2)));
+  if (t < 16.3) {
+    cafe.doorHinge.rotation.y = doorIn * 1.3; cafe.bell.rotation.x = spring(t, 7.05, 0.6, 18, 3);
+    if (t < 10.0) { walkTo(tech, t, 7.3, 10.0, V(-3.7, 0, 1.35), TECH_SPOT, 7); tech.root.rotation.y = lerp(Math.PI / 2, Math.PI + 0.35, ease(seg(t, 9.3, 10.0))); }
+    else { tech.root.position.copy(TECH_SPOT); tech.root.rotation.y = Math.PI + 0.35; }
+    blocky.root.rotation.y = lerp(0.5, -0.3, ease(seg(t, 7.2, 7.7))); blocky.setMouth('smile', 0.3); blocky.look(-0.4, 0);
+    mini.root.rotation.y = lerp(0.35, -1.0, ease(seg(t, 7.3, 7.8)));
+  }
+  if (t < 10.2) {
+    blocky.root.rotation.y = lerp(-0.3, 0.3, ease(seg(t, 9.2, 9.8)));
+    const p = ease(seg(t, 7, 10.2));
+    cam(lerp(1.8, 1.6, p), 2.4, lerp(6.2, 5.6, p), lerp(-2.4, 1.2, ease(seg(t, 7.5, 10))), 1.5, 0.6, 50);
+    return;
+  }
+
+  // =============== 10.2–11  knock knock: Greta coughs ===============
+  if (t < 16.3) {
+    const knock = pulse(t, 10.2, 10.8);
+    tech.armR.rotation.x = -1.5 * knock; tech.armR.rotation.z = 0.3 * knock;
+    const jolt = spring(t, 10.55, 1, 22, 5);
+    cafe.machine.rotation.z = jolt * 0.04; cafe.machine.position.y = TOP + Math.abs(jolt) * 0.03;
+    cafe.gauge.userData.needle.rotation.z = lerp(1.0, 2.3, ease(seg(t, 10.6, 11.2)));
+    if (t > 10.6) { const wb = Math.sin(t * 7) > 0 ? 1 : 0; cafe.warn.material.emissiveIntensity = 2.5 * wb; cafe.warnLight.intensity = 1.5 * wb; }
+    puffs(cafe.steam, t, 10.6, V(GRETA_SPOT.x, TOP + 0.95, GRETA_SPOT.z), 4, 0.5);
+    tech.head.rotation.x = 0.15;
+  }
+  if (t < 11) {
+    blocky.root.rotation.y = 0.3; blocky.surprise(ease(seg(t, 10.6, 10.9))); blocky.setMouth('o', 0.1);
+    cam(0.35, 2.05, 2.0, 1.45, 1.6, -0.35, 48);
+    return;
+  }
+
+  // =============== 11–14.3  "Esto ya no sirve. Mejor compre una nueva." ===============
+  if (t < 14.3) {
+    blocky.root.position.x = -0.3; blocky.root.rotation.y = 0.5; blocky.surprise(0.6); blocky.setMouth('o', 0); blocky.look(0.6, 0.1);
+    talk(tech, t, 11.0, 14.0, 'flat');
+    tech.head.rotation.x = -0.05; tech.head.rotation.y = 0.15 * Math.sin(seg(t, 12.6, 13.4) * Math.PI);
+    tech.armL.rotation.x = -0.9; // clipboard up
+    const p = ease(seg(t, 11, 14.3));
+    cam(0.45, 2.6, lerp(-1.7, -1.6, p), 1.95, 1.85, 0.9, lerp(48, 44, p));
+    return;
+  }
+
+  // =============== 14.3–16.3  "¿Nueva? Pero… ¡es Greta!" ===============
+  if (t < 16.3) {
+    blocky.root.position.x = lerp(-0.3, 0.6, ease(seg(t, 14.0, 14.5))); blocky.root.rotation.y = 0.55;
+    const hug = ease(seg(t, 14.4, 14.8));
+    blocky.armL.rotation.x = blocky.armR.rotation.x = -1.4 * hug;
+    blocky.armL.rotation.z = 0.35 * hug; blocky.armR.rotation.z = -0.35 * hug;
+    blocky.surprise(0.5); blocky.look(0.2, 0.2);
+    blocky.brows.forEach(b => { b.rotation.z = b.userData.side * 0.3 * hug; });
+    if (!talk(blocky, t, 14.3, 16.3, 'o', 0.15)) blocky.setMouth('wavy', 0);
+    tech.armL.rotation.x = -0.9;
+    const p = ease(seg(t, 14.3, 16.3));
+    cam(lerp(0.4, 0.55, p), 2.25, lerp(2.5, 2.1, p), 0.95, 1.7, -0.75);
+    return;
+  }
+
+  // =============== 16.3–19.3  Greta is carried away, a box falls ===============
+  const leaving = t < 19.6;
+  if (t < 19.3) {
+    const DOOR_OUT = V(-3.8, 0, 1.35);
+    const lift = ease(seg(t, 16.3, 16.8));
+    if (t < 16.8) { tech.root.position.copy(TECH_SPOT); tech.root.rotation.y = lerp(Math.PI + 0.35, Math.PI * 1.5, lift); }
+    else { walkTo(tech, t, 16.8, 19.1, TECH_SPOT, DOOR_OUT, 7); tech.root.rotation.y = -Math.PI / 2; tech.armL.rotation.x = 0; }
+    tech.armL.rotation.x = tech.armR.rotation.x = -1.2 * lift;
+    tech.armL.rotation.z = 0.25 * lift; tech.armR.rotation.z = -0.25 * lift;
+    // Greta rides in the technician's arms
+    const carry = tech.root.position.clone().add(V(-0.6, 1.0, 0));
+    cafe.machine.position.lerpVectors(GRETA_SPOT, carry, lift); cafe.machine.rotation.y = lerp(0, -Math.PI / 2, lift) + Math.PI / 2 * lift;
+    cafe.machine.visible = t < 19.0;
+    cafe.doorHinge.rotation.y = ease(seg(t, 18.0, 18.5)) * (1 - ease(seg(t, 19.2, 19.6))) * 1.3; cafe.bell.rotation.x = spring(t, 18.05, 0.6, 18, 3);
+    blocky.root.position.x = 0.4; blocky.root.rotation.y = lerp(0.55, -0.4, ease(seg(t, 16.8, 17.3)));
+    blocky.armL.rotation.x = -1.3 * ease(seg(t, 17.0, 17.4)); blocky.armL.rotation.z = 0.3;
+    blocky.surprise(0.7); blocky.setMouth('wavy', 0); blocky.look(-0.7, 0);
+    blocky.brows.forEach(b => { b.rotation.z = b.userData.side * 0.3; });
+    // the box falls on the empty spot
+    if (t > 18.6) {
+      box.visible = true;
+      const fall = seg(t, 18.6, 18.95);
+      box.position.set(GRETA_SPOT.x, TOP + (1 - fall * fall) * 3.5 + Math.abs(spring(t, 18.95, 0.12, 16, 6)), GRETA_SPOT.z);
+      box.scale.set(1 + spring(t, 18.95, 0.12, 20, 6), 1 - spring(t, 18.95, 0.15, 20, 6), 1);
+      if (t > 18.95) { blocky.surprise(1); blocky.setMouth('o', 0.4); blocky.root.position.z = -1.15 - 0.15 * ease(seg(t, 18.95, 19.15)); }
+    }
+    const p = ease(seg(t, 16.3, 19.3));
+    cam(lerp(0.9, 0.6, p), 2.45, lerp(6.0, 5.6, p), lerp(0.2, 0.1, p), 1.5, 0.0, 50);
+    return;
+  }
+
+  // =============== 19.3–24  "¡Hola! Soy la Cafetera 3000…" ===============
+  const c3Here = t >= 19.3 && t < 36;
+  if (c3Here) { cafe.machine.visible = false; c3000.visible = true; }
+  if (t < 24) {
+    const pop = seg(t, 19.3, 19.6);
+    box.visible = pop < 1; box.position.copy(GRETA_SPOT); box.scale.setScalar(1 + pop * 0.4); box.position.y = TOP + pop * 0.3;
+    c3000.scale.setScalar(easeOutBack(seg(t, 19.35, 19.8)) || 0.001);
+    const sh = inWin(t, 19.6, 23.6) && Math.sin(t * 16) > 0.6;
+    c3000.userData.screen.scale.y = 1 + (sh ? 0.03 : 0);
+    blocky.root.position.x = 0.3; blocky.root.rotation.y = 0.45; blocky.surprise(0.6); blocky.look(0.6, 0); blocky.setMouth('o', 0);
+    blocky.head.rotation.z = 0.12 * ease(seg(t, 21.5, 22.2));
+    const p = ease(seg(t, 19.3, 24));
+    cam(lerp(0.55, 0.7, p), 2.0, lerp(1.6, 1.4, p), 1.3, 1.65, -0.4, 44);
+    return;
+  }
+
+  // =============== 24–28.5  instant cocoa for Señor Gris: "…Está bien." ===============
+  if (t < 36) { gris.root.position.copy(GRIS_SPOT); gris.root.rotation.y = Math.PI; }
+  if (t < 26) {
+    c3000.userData.setFace(t > 24.3 && t < 25.3 ? 'ding' : 'smile');
+    grisCup.visible = t > 24.3;
+    grisCup.scale.setScalar(easeOutBack(seg(t, 24.3, 24.6)) || 0.001);
+    const slide = ease(seg(t, 25.0, 25.7));
+    grisCup.position.set(lerp(1.35, -0.3, slide), TOP, lerp(0.0, 0.15, slide));
+    blocky.root.position.x = lerp(0.3, -0.1, ease(seg(t, 24.6, 25.2))); blocky.root.rotation.y = -0.2;
+    blocky.armR.rotation.x = -1.1 * pulse(t, 24.7, 25.6); blocky.setMouth('smile', 0.3);
+    cam(1.7, 2.3, 3.0, 0.4, 1.5, -0.2, 50);
+    return;
+  }
+  if (t < 28.5) {
+    blocky.root.position.x = -0.1; blocky.root.rotation.y = -0.2; blocky.setMouth('smile', 0.3); blocky.look(-0.2, 0.2);
+    // Gris lifts the cup, sips, puts it down
+    const sip = ease(seg(t, 25.8, 26.1)) * (1 - ease(seg(t, 26.3, 26.6)));
+    gris.armR.rotation.x = -1.9 * sip; gris.armR.rotation.z = -0.35 * sip;
+    const hp = handPos(gris, 'R');
+    if (sip > 0.02) grisCup.position.set(hp.x, hp.y - 0.12, hp.z + 0.08); else grisCup.position.set(-0.3, TOP, 0.15);
+    grisCup.visible = true;
+    if (t > 26.5) talk(gris, t, 26.6, 27.8, 'flat');
+    gris.head.rotation.x = 0.1 * sip;
+    cam(-1.55, 2.45, -1.6, -0.3, 2.2, 0.8, 46);
+    return;
+  }
+  if (t < 36) { grisCup.visible = true; grisCup.position.set(-0.3, TOP, 0.15); }
+
+  // =============== 28.5–30.6  Mini: "¡Sabe raro!" ===============
+  if (t < 30.6) {
+    const sip = pulse(t, 28.5, 29.1);
+    mini.head.rotation.x = 0.4 * sip;
+    if (t > 29.0) { mini.head.rotation.y = Math.sin((t - 29) * 16) * 0.3 * (1 - seg(t, 29.8, 30.4)); }
+    if (!talk(mini, t, 29.0, 30.2, 'smile', 0.6)) mini.setMouth(t > 29 ? 'wavy' : 'o', 0);
+    mini.brows.forEach(b => { b.rotation.z = b.userData.side * 0.3; });
+    const p = ease(seg(t, 28.5, 30.6));
+    cam(lerp(-0.55, -0.65, p), 1.8, lerp(2.8, 2.5, p), -1.15, 1.42, -0.1);
+    return;
+  }
+
+  // =============== 30.6–32.8  "¡Gracias por su preferencia!" (glitch) ===============
+  if (t < 32.8) {
+    c3000.userData.setFace(inWin(t, 32.0, 32.35) ? 'glitch' : 'smile');
+    blocky.root.position.x = 0.3; blocky.root.rotation.y = 0.45; blocky.setMouth('flat', 0); blocky.look(0.6, 0);
+    blocky.brows.forEach(b => { b.rotation.z = b.userData.side * 0.25; });
+    cam(0.7, 2.0, 1.4, 1.3, 1.65, -0.4, 44);
+    return;
+  }
+
+  // =============== 32.8–36  "Todo era perfecto… pero nada sabía a nada." ===============
+  if (t < 36) {
+    blocky.root.position.x = 0.0; blocky.head.rotation.x = 0.2; blocky.setMouth('flat', 0); blocky.look(0, -0.5);
+    blocky.brows.forEach(b => { b.rotation.z = b.userData.side * 0.3; });
+    mini.setMouth('flat', 0); mini.root.rotation.y = 0.35; gris.head.rotation.x = 0.2;
+    const p = ease(seg(t, 32.8, 36));
+    cam(lerp(2.9, 2.7, p), lerp(2.7, 2.5, p), lerp(6.6, 5.9, p), 0.3, 1.6, -0.5);
+    return;
+  }
+
+  // the new machine is moved to the back counter from now on
+  c3000.visible = true; c3000.position.copy(C3_BACK); c3000.userData.setFace('off');
+  mini.root.position.copy(OFF); miniCup.visible = t >= 62; miniCup.position.set(-1.05, TOP, 0.05);
+
+  // =============== 36–42  night: wiping the empty spot. "Greta…" ===============
+  const isNight = t < 62;
+  if (isNight) {
+    cafe.windowSky.material.color.copy(NIGHT_SKY); cafe.doorSky.material.color.copy(NIGHT_SKY); windowRain.visible = true;
+  }
+  if (t < 42) {
+    night(1); cafe.machine.visible = false; outline.visible = true;
+    blocky.root.position.set(1.35, 0, -1.15); blocky.root.rotation.y = 0;
+    blockyRag.visible = true;
+    blocky.armR.rotation.x = -1.15 + Math.sin(t * 5) * 0.12; blocky.armR.rotation.z = Math.cos(t * 5) * 0.2;
+    blocky.head.rotation.x = 0.3; blocky.look(0, -0.6); blocky.setMouth('flat', 0);
+    blocky.brows.forEach(b => { b.rotation.z = b.userData.side * 0.3; });
+    if (t > 39.6) { // stops, looks to the rainy window
+      const lk = ease(seg(t, 39.6, 40.2));
+      blocky.armR.rotation.x = lerp(blocky.armR.rotation.x, -0.2, lk); blocky.armR.rotation.z = 0;
+      blocky.head.rotation.x = lerp(0.3, 0, lk); blocky.head.rotation.y = 0.55 * lk; blocky.look(0.8 * lk, 0);
+      talk(blocky, t, 40.3, 41.5, 'flat');
+    }
+    const p = ease(seg(t, 36, 42));
+    cam(lerp(0.9, 0.8, p), lerp(2.25, 2.1, p), lerp(1.9, 1.4, p), 1.35, lerp(1.45, 1.75, p), -0.6, 46);
+    return;
+  }
+
+  // =============== 42–50  outside: Blocky runs to Greta, Señor Gris arrives ===============
+  if (t < 50) {
+    outdoors(); night(1);
+    cafe.machine.position.copy(GRETA_OUT); cafe.machine.rotation.set(0, -0.5, 0.09);
+    cafe.gauge.userData.needle.rotation.z = 2.3;
+    const wb = Math.sin(t * 3) > 0.5 ? 1 : 0; cafe.warn.material.emissiveIntensity = 1.2 * wb; cafe.warnLight.intensity = 1.0 * wb;
+    if (t < 44) {
+      blocky.root.position.copy(OFF);
+      const p = ease(seg(t, 42, 44));
+      cam(EX + lerp(3.9, 3.6, p), 0.95, lerp(3.9, 3.5, p), EX + 2.0, 0.7, 1.3, 44);
+      return;
+    }
+    // Blocky bursts out of the door and runs to Greta
+    street.doorHinge.rotation.y = -1.2 * ease(seg(t, 44.0, 44.3)) * (1 - ease(seg(t, 45.4, 45.9)));
+    const KNEEL = V(EX + 1.05, SW, 1.7);
+    if (t < 45.6) { walkTo(blocky, t, 44.1, 45.6, V(EX - 2.4, SW, 0.6), KNEEL, 13); blocky.root.rotation.y = Math.PI / 2 - 0.25; blocky.surprise(0.5); blocky.setMouth('o', 0.2); }
+    else {
+      blocky.root.position.copy(KNEEL); blocky.root.rotation.y = lerp(Math.PI / 2 - 0.25, 1.15, ease(seg(t, 45.6, 46.0)));
+      const hug = ease(seg(t, 45.7, 46.1));
+      blocky.armL.rotation.x = blocky.armR.rotation.x = -1.35 * hug; blocky.armL.rotation.z = 0.35 * hug; blocky.armR.rotation.z = -0.35 * hug;
+      blocky.body.rotation.x = 0.25 * hug; blocky.body.position.y = -0.12 * hug;
+      blocky.setMouth('wavy', 0); blocky.brows.forEach(b => { b.rotation.z = b.userData.side * 0.3; });
+    }
+    // Señor Gris with umbrella and toolbox
+    const GRIS_OUT = V(EX + 2.75, SW, 2.35);
+    if (t > 45.6) {
+      walkTo(gris, t, 45.6, 47.0, V(EX + 5.5, SW, 2.6), GRIS_OUT, 7);
+      gris.root.rotation.y = t < 47 ? -Math.PI / 2 : lerp(-Math.PI / 2, -1.05, ease(seg(t, 47.0, 47.4)));
+      gris.armR.rotation.x = -3.0; gris.armR.rotation.z = -0.4; grisBox.visible = true; gris.armL.rotation.x = 0;
+      gris.head.getWorldPosition(tmp); umb.visible = true; umb.position.set(tmp.x + 0.05, tmp.y + 1.25, tmp.z + 0.15); umb.rotation.z = 0.12;
+      if (t > 47) {
+        gris.brows.forEach(b => { b.rotation.z = b.userData.side * -0.1; b.position.y = 0.21; });
+        talk(gris, t, 47.0, 49.8, 'flat');
+        blocky.head.rotation.x = -0.35; blocky.look(0.4, 0.8); blocky.surprise(0.6); blocky.setMouth('o', 0);
+      }
+    }
+    if (t < 47) {
+      const p = ease(seg(t, 44, 47));
+      cam(EX + lerp(0.6, 0.9, p), 1.6, lerp(7.2, 6.6, p), EX + lerp(-0.4, 1.3, p), 1.2, 1.2, 60);
+    } else {
+      const p = ease(seg(t, 47, 50));
+      cam(EX + lerp(1.6, 1.75, p), 1.75, lerp(7.2, 6.7, p), EX + 1.85, 1.65, 2.0, 58);
+    }
+    return;
+  }
+
+  // =============== 50–62  the repair, all night long ===============
+  if (t < 62) {
+    night(1);
+    workLight.intensity = 3.5; workBulb.material.emissiveIntensity = 1.5;
+    cafe.machine.rotation.set(0, 0, 0.03);
+    // dawn creeps into the window
+    const dawn = ease(seg(t, 57, 61.5));
+    cafe.windowSky.material.color.copy(NIGHT_SKY).lerp(DAWN_SKY, dawn); cafe.doorSky.material.color.copy(cafe.windowSky.material.color);
+    windowRain.visible = dawn < 0.5;
+    gris.root.position.set(1.25, 0, 0.85); gris.root.rotation.y = Math.PI;
+    grisWrench.visible = true;
+    gris.armR.rotation.x = -1.35 + Math.sin(t * 6) * 0.15; gris.armR.rotation.z = Math.cos(t * 6) * 0.15;
+    gris.hat.visible = true;
+    blocky.root.position.set(0.55, 0, -1.15); blocky.root.rotation.y = 0.55;
+    blocky.armL.rotation.x = -1.3; blocky.armL.rotation.z = 0.25; blocky.setMouth('smile', 0.1); blocky.look(0.4, -0.2);
+    for (const b of [52.3, 53.6, 55.4, 56.8]) {
+      sparkBurst(t, b, V(GRETA_SPOT.x + 0.1, TOP + 0.55, GRETA_SPOT.z + 0.35));
+      const j = spring(t, b, 1, 25, 7); cafe.machine.position.x = GRETA_SPOT.x + j * 0.015;
+    }
+    patch.scale.setScalar(t < 58.7 ? 1 : easeOutBack(seg(t, 58.7, 59.0)));
+    if (t > 58) { // tired but proud
+      if (t > 58.3) blocky.root.rotation.y = -0.35;
+      blocky.setMouth('smile', 0.35); blocky.blink(0.35); gris.blink(0.3);
+      gris.brows.forEach(b => { b.rotation.z = b.userData.side * -0.15; b.position.y = 0.21; });
+      if (t > 59.5) gris.setMouth('smile', 0.05);
+    }
+    if (t < 55) { const p = ease(seg(t, 50, 55)); cam(lerp(-1.0, -0.85, p), 2.55, lerp(2.6, 2.3, p), 1.1, 1.6, -0.4, 48); }
+    else if (t < 58.3) { cam(2.15, 1.85, 1.15, 1.3, 1.6, -0.35, 40); }
+    else { const p = ease(seg(t, 58.3, 62)); cam(lerp(-0.25, -0.15, p), 2.3, lerp(1.0, 0.85, p), 0.55, 1.85, -1.15, 50); }
+    return;
+  }
+
+  // =============== 62–64  morning: Greta roars back to life ===============
+  cafe.setPower(1); cafe.setBlinds(1);
+  mini.root.position.set(-1.2, 0.9, 0.62);
+  gris.root.position.copy(GRIS_SPOT); gris.root.rotation.y = Math.PI;
+  grande.root.position.set(2.15, 0, 1.55); grande.root.rotation.y = -0.7;
+  idle(grande, 2);
+  if (t < 64) {
+    blocky.root.position.set(0.55, 0, -1.15); blocky.root.rotation.y = 0.55;
+    blocky.armL.rotation.x = -1.3 * pulse(t, 62.1, 62.7); blocky.setMouth('smile', 0.4); blocky.look(0.4, -0.2);
+    const rum = seg(t, 62.6, 63.4) > 0 && t < 63.4 ? 1 : 0;
+    cafe.machine.position.x = GRETA_SPOT.x + Math.sin(t * 60) * 0.02 * rum; cafe.machine.position.y = TOP + Math.abs(Math.sin(t * 45)) * 0.03 * rum;
+    cafe.gauge.userData.needle.rotation.z = lerp(2.3, 1.0, ease(seg(t, 62.6, 63.3)));
+    puffs(cafe.steam, t, 63.1, V(GRETA_SPOT.x, TOP + 0.95, GRETA_SPOT.z), 5, 0.6);
+    heartCup.visible = t > 63.5; heartCup.position.set(GRETA_SPOT.x - 0.22, TOP + 0.04, GRETA_SPOT.z + 0.38);
+    heartCup.scale.setScalar(easeOutBack(seg(t, 63.5, 63.8)) || 0.001);
+    if (t > 63.3) { blocky.surprise(0.8); blocky.setMouth('smile', 0.9); }
+    cam(0.55, 2.0, 1.5, 1.3, 1.55, -0.35, 44);
+    return;
+  }
+
+  // =============== 64–66.6  "Esto. Esto sí es café." ===============
+  if (t < 66.6) {
+    blocky.root.position.set(-0.2, 0, -1.15); blocky.root.rotation.y = -0.15; blocky.setMouth('smile', 0.4);
+    const sip = ease(seg(t, 64.0, 64.4)) * (1 - ease(seg(t, 64.9, 65.3)));
+    gris.armR.rotation.x = -1.9 * sip; gris.armR.rotation.z = -0.35 * sip;
+    const hp = handPos(gris, 'R');
+    heartCup.visible = true;
+    if (sip > 0.02) heartCup.position.set(hp.x, hp.y - 0.12, hp.z + 0.08); else heartCup.position.set(-0.3, TOP, 0.15);
+    gris.brows.forEach(b => { b.rotation.z = b.userData.side * -0.18; b.position.y = 0.21; });
+    if (!talk(gris, t, 65.0, 66.5, 'smile', 0.05)) gris.setMouth('smile', 0.08);
+    const p = ease(seg(t, 64, 66.6));
+    cam(-1.55, 2.45, lerp(-1.6, -1.4, p), -0.3, 2.25, 0.8, lerp(46, 40, p));
+    return;
+  }
+  heartCup.visible = true; heartCup.position.set(-0.3, TOP, 0.15);
+  gris.setMouth('smile', 0.2);
+
+  // =============== 66.6–68.5  the 3000 found its calling: "¿Jugo de naranja?" ===============
+  if (t < 68.5) {
+    c3000.userData.setFace('juice');
+    juice.visible = t > 66.9; juice.position.set(C3_BACK.x, C3_BACK.y + 0.04, C3_BACK.z + 0.42); juice.scale.setScalar(easeOutBack(seg(t, 66.9, 67.2)) || 0.001);
+    blocky.root.position.set(-0.2, 0, -1.15);
+    cam(-0.35, 1.72, -0.95, -0.55, 1.6, -2.05, 46);
+    return;
+  }
+  c3000.userData.setFace('juice'); juice.visible = true; juice.position.set(C3_BACK.x, C3_BACK.y + 0.04, C3_BACK.z + 0.42);
+
+  // =============== 68.5–70  everybody laughs ===============
+  const party = (c, a, ph) => {
+    const k = ease(seg(t, a, a + 0.3));
+    c.armL.rotation.z = -2.3 * k + Math.sin(t * 9 + ph) * 0.2 * k; c.armR.rotation.z = 2.3 * k - Math.sin(t * 9 + ph) * 0.2 * k;
+    c.body.position.y = Math.abs(Math.sin(t * 6 + ph)) * 0.14 * k; c.setMouth('smile', 1);
+  };
+  if (t < 70) {
+    blocky.root.position.set(-0.2, 0, -1.15); party(blocky, 68.5, 0.5);
+    mini.root.rotation.y = 0.2; party(mini, 68.6, 0); party(grande, 68.7, 1);
+    gris.body.position.y = Math.abs(Math.sin(t * 7)) * 0.03; gris.setMouth('smile', 0.6);
+    const p = ease(seg(t, 68.5, 70));
+    cam(lerp(3.0, 2.8, p), 3.6, lerp(5.9, 5.5, p), -0.6, 1.5, 0.2, 52);
+    return;
+  }
+
+  // =============== 70–71.6  an envelope slides under the door ===============
+  if (t < 71.6) {
+    floorEnv.visible = true;
+    const s = ease(seg(t, 70.1, 70.8));
+    floorEnv.position.set(lerp(-3.45, -2.55, s), 0.012, lerp(1.25, 1.4, s)); floorEnv.rotation.set(-Math.PI / 2, 0, lerp(0.4, -0.3, s) + Math.PI / 2);
+    cam(-1.75, 0.55, 2.3, -2.65, 0.05, 1.35, 46);
+    return;
+  }
+
+  // =============== 71.6–75  "¿Un… concurso?"  CONTINUARÁ… ===============
+  handEnv.visible = true;
+  blocky.root.position.set(0, 0, -1.15); blocky.root.rotation.y = 0;
+  const up = ease(seg(t, 71.6, 72.0));
+  blocky.armR.rotation.x = -1.35 * up; blocky.armR.rotation.z = -0.35 * up;
+  blocky.surprise(ease(seg(t, 71.8, 72.1))); blocky.look(0.3, -0.5);
+  if (!talk(blocky, t, 72.0, 73.5, 'o', 0.15)) blocky.setMouth('o', 0.3);
+  if (t > 73.5) { blocky.look(0, 0); blocky.setMouth('smile', 0.6); }
+  showTitle('CONTINUARÁ…', t, 73.6, 75.2);
+  const p = ease(seg(t, 71.6, 75));
+  cam(lerp(0.95, 0.85, p), 2.0, lerp(1.6, 1.3, p), 0.05, 1.75, -1.15, 46);
+}
+
+window.renderAt = (t) => {
+  update(t); updateHud(t); grain.uniforms.time.value = t;
+  renderer.autoClear = true; composer.render();
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(hud, hudCam); renderer.autoClear = true;
+};
+window.DURATION = DURATION;
+window.ready = true;
+</script>
+</body>
+</html>

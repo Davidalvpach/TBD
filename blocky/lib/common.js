@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+// Global look switch: LOOK.lowpoly = true gives faceted, matte, low-poly geometry (set it before building a scene).
+export const LOOK = { lowpoly: false };
+
 export const mat = (color, rough = 0.55, extra = {}) =>
-  new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, ...extra });
+  new THREE.MeshStandardMaterial({ color, roughness: LOOK.lowpoly ? Math.max(rough, 0.75) : rough, metalness: 0, flatShading: LOOK.lowpoly, ...extra });
 
 export function rbox(w, h, d, r, m, { cast = true, receive = true } = {}) {
-  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, Math.min(r, w / 2, h / 2, d / 2) * 0.999), m);
+  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, LOOK.lowpoly ? 1 : 4, Math.min(LOOK.lowpoly ? r * 0.7 : r, w / 2, h / 2, d / 2) * 0.999), m);
   mesh.castShadow = cast; mesh.receiveShadow = receive;
   return mesh;
 }
 
 export function cyl(rTop, rBot, h, m, seg = 32) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg), m);
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, LOOK.lowpoly ? Math.min(seg, 10) : seg), m);
   mesh.castShadow = true; mesh.receiveShadow = true;
   return mesh;
 }
