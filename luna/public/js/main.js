@@ -8,6 +8,7 @@ import { TOOL_ORDER } from '../shared/game-core.js';
 import { buildIndex } from './terrain-build.js';
 import { connect } from './net.js';
 import { makeAstronaut, setAvatarTool, animateAvatar } from './astronaut.js';
+import { vmScene, vmCamera, setViewTool, updateViewmodel } from './viewmodel.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n, d = 0) => n.toLocaleString('es', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -16,7 +17,7 @@ const fmt = (n, d = 0) => n.toLocaleString('es', { maximumFractionDigits: d, min
 const S = {
   net: null, id: 0, tools: {}, packs: {}, me: null, demo: true,
   pos: null, heading: 0, alt: 0, vy: 0,
-  yaw: 0, pitch: 0.45, dist: 7,
+  yaw: 0, pitch: 0.45, dist: 7, fp: false, fpPitch: 0.2,
   cleaning: true, lastCleanPos: null, lastCleanT: 0, lastSend: 0,
   others: new Map(), stats: null, walked: 0, started: false,
 };
@@ -28,6 +29,7 @@ $('name').value = window.claude?.hot?.data?.name || savedName || `Astronauta-${1
 // ---------------- Three.js ----------------
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.autoClear = false;
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
@@ -265,7 +267,12 @@ const dust = (() => {
   const n = 600, pos = new Float32Array(n * 3), vel = new Float32Array(n * 3), life = new Float32Array(n);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfd3da, size: 0.12, transparent: true, opacity: 0.7, depthWrite: false }));
+  const puff = canvasTex(64, 64, (x, w) => {
+    const gr = x.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, w, w);
+  });
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfd3da, size: 0.12, map: puff, transparent: true, opacity: 0.7, depthWrite: false }));
   pts.frustumCulled = false;
   scene.add(pts);
   let next = 0;
@@ -345,21 +352,54 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space' && S.alt <= 0.01) { S.vy = 2.6; e.preventDefault(); }
   if (e.code === 'KeyE') toggleClean();
   if (e.code === 'KeyT') openShop();
+  if (e.code === 'KeyV') setView(!S.fp);
   if (e.code === 'Escape') closeAll();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
 let drag = null;
-canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; canvas.setPointerCapture(e.pointerId); });
+function look(dx, dy, k) {
+  S.yaw += dx * k;
+  if (S.fp) S.fpPitch = Math.max(-1.35, Math.min(1.35, S.fpPitch + dy * k));
+  else S.pitch = Math.max(-0.2, Math.min(1.45, S.pitch + dy * 0.004));
+}
+const locked = () => document.pointerLockElement === canvas;
+canvas.addEventListener('pointerdown', (e) => {
+  if (S.fp && e.pointerType === 'mouse' && !locked()) {
+    try { const r = canvas.requestPointerLock(); r?.catch?.(() => {}); } catch {}
+  }
+  drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+});
 canvas.addEventListener('pointermove', (e) => {
+  const clamp = (v) => Math.max(-80, Math.min(80, v));
+  if (locked()) return look(clamp(e.movementX), clamp(e.movementY), 0.0025);
   if (!drag || drag.id !== e.pointerId) return;
-  S.yaw += (e.clientX - drag.x) * 0.005;
-  S.pitch = Math.max(-0.2, Math.min(1.45, S.pitch + (e.clientY - drag.y) * 0.004));
+  look(e.clientX - drag.x, e.clientY - drag.y, 0.005);
   drag.x = e.clientX; drag.y = e.clientY;
 });
 canvas.addEventListener('pointerup', () => (drag = null));
-canvas.addEventListener('wheel', (e) => { S.dist = Math.max(2.5, Math.min(400, S.dist * Math.exp(e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (S.fp) { if (e.deltaY > 0) setView(false); return; }
+  if (e.deltaY < 0 && S.dist <= 2.6) return setView(true);
+  S.dist = Math.max(2.5, Math.min(400, S.dist * Math.exp(e.deltaY * 0.001)));
+}, { passive: false });
+
+// Cambiar entre primera y tercera persona
+function setView(fp) {
+  S.fp = fp;
+  if (fp) { S.fpPitch = 0.25; S.heading = S.yaw; }
+  else { S.dist = Math.max(S.dist, toolCamDist(S.me?.tool)); if (locked()) document.exitPointerLock(); }
+  me.userData.hips.visible = !fp;
+  document.body.classList.toggle('fp', fp);
+  $('bview').textContent = fp ? 'Vista: 1.ª persona' : 'Vista: 3.ª persona';
+  $('hint').textContent = fp
+    ? 'WASD para moverte · clic para mirar con el ratón (Esc lo suelta) · V o rueda para volver'
+    : 'WASD para moverte · arrastra para girar la cámara · rueda para alejarte · V para primera persona';
+}
+$('bview').addEventListener('click', () => setView(!S.fp));
 
 // Joystick táctil
 const joy = { x: 0, y: 0, id: null };
@@ -395,7 +435,8 @@ for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('c
 for (const m of document.querySelectorAll('.modal')) m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'start') m.classList.remove('open'); });
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-function openShop() { renderShop(); $('shop').classList.add('open'); }
+function releaseMouse() { if (document.pointerLockElement) document.exitPointerLock(); }
+function openShop() { releaseMouse(); renderShop(); $('shop').classList.add('open'); }
 $('bshop').addEventListener('click', openShop);
 function renderShop() {
   if (!S.me) return;
@@ -499,6 +540,7 @@ function onMsg(m) {
       requestTerrain(S.pos);
       me.visible = true;
       setAvatarTool(me, S.me.tool);
+      setViewTool(S.me.tool);
       S.dist = toolCamDist(S.me.tool);
       break;
     case 'you': {
@@ -507,6 +549,7 @@ function onMsg(m) {
       if (lastCredits !== null && m.credits > lastCredits) toast(`+${fmt(m.credits - lastCredits)}`, 'gain');
       lastCredits = m.credits;
       setAvatarTool(me, m.tool);
+      setViewTool(m.tool);
       if (toolChanged) S.dist = toolCamDist(m.tool);
       if ($('shop').classList.contains('open')) renderShop();
       break;
@@ -524,6 +567,7 @@ function onMsg(m) {
         payItem = m.item;
         $('paywhat').textContent = m.name;
         $('payprice').textContent = `US$ ${m.usd.toFixed(2)}`;
+        releaseMouse();
         $('pay').classList.add('open');
       }
       break;
@@ -539,7 +583,7 @@ function step() {
   lastT = nowT;
   t += dt;
   requestAnimationFrame(step);
-  if (!S.pos || !O) { renderer.render(scene, camera); return; }
+  if (!S.pos || !O) { renderer.clear(); renderer.render(scene, camera); return; }
 
   // Movimiento sobre la esfera
   const fr = frame(S.pos);
@@ -566,6 +610,7 @@ function step() {
     const target = Math.atan2(de, dn);
     let diff = ((target - S.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
     S.heading += diff * Math.min(1, dt * 10);
+    if (S.fp) S.heading = S.yaw;
   }
   if (S.alt > 0 || S.vy > 0) {
     S.vy -= GRAVITY * dt;
@@ -595,6 +640,7 @@ function step() {
   // Avatares
   placeAvatar(me, S.pos, S.alt, S.heading);
   animateAvatar(me, mySpeed, S.alt, S.cleaning, dt, t);
+  if (me.userData.toolObj) me.userData.toolObj.visible = !S.fp || me.userData.tool !== 'aspiradora';
   for (const o of S.others.values()) {
     const k = Math.min(1, dt * 8);
     const prev = o.pos;
@@ -603,19 +649,33 @@ function step() {
     animateAvatar(o.av, dt > 0 ? surfaceDist(prev, o.pos) / dt : 0, o.a, true, dt, t);
   }
 
-  // Cámara en tercera persona
+  // Cámara
   const ground = terrainHeight(S.pos[0], S.pos[1], S.pos[2]);
-  const pw = worldAt(S.pos, ground + S.alt);
-  const ce = Math.sin(S.yaw), cn = Math.cos(S.yaw), cp = Math.cos(S.pitch), sp = Math.sin(S.pitch);
-  const off = [0, 1, 2].map((i) => (-(fr.n[i] * cn + fr.e[i] * ce) * cp + fr.u[i] * sp) * S.dist + fr.u[i] * 1.6);
-  let cw = [pw[0] + off[0], pw[1] + off[1], pw[2] + off[2]];
-  const cr = Math.hypot(...cw), cd = [cw[0] / cr, cw[1] / cr, cw[2] / cr];
-  const minR = R + terrainHeight(cd[0], cd[1], cd[2]) + 0.6;
-  if (cr < minR) cw = cw.map((v) => (v * minR) / cr);
-  const camL = toLocal(cw);
-  camera.position.copy(camL);
+  const ce = Math.sin(S.yaw), cn = Math.cos(S.yaw);
+  const fwdW = [0, 1, 2].map((i) => fr.n[i] * cn + fr.e[i] * ce);
+  let camL;
   camera.up.copy(toLocalVec(fr.u));
-  camera.lookAt(toLocal(worldAt(S.pos, ground + S.alt + 1.4)));
+  if (S.fp) {
+    // primera persona: los ojos dentro del casco
+    const eyeH = me.userData.hips.position.y + 0.9;
+    const eye = worldAt(S.pos, ground + S.alt + eyeH);
+    const cp = Math.cos(S.fpPitch), sp = Math.sin(S.fpPitch);
+    camL = toLocal(eye);
+    camera.position.copy(camL);
+    camera.lookAt(camL.clone().add(toLocalVec([0, 1, 2].map((i) => fwdW[i] * cp - fr.u[i] * sp))));
+  } else {
+    // tercera persona: detrás y por encima
+    const pw = worldAt(S.pos, ground + S.alt);
+    const cp = Math.cos(S.pitch), sp = Math.sin(S.pitch);
+    const off = [0, 1, 2].map((i) => (-fwdW[i] * cp + fr.u[i] * sp) * S.dist + fr.u[i] * 1.6);
+    let cw = [pw[0] + off[0], pw[1] + off[1], pw[2] + off[2]];
+    const cr = Math.hypot(...cw), cd = [cw[0] / cr, cw[1] / cr, cw[2] / cr];
+    const minR = R + terrainHeight(cd[0], cd[1], cd[2]) + 0.6;
+    if (cr < minR) cw = cw.map((v) => (v * minR) / cr);
+    camL = toLocal(cw);
+    camera.position.copy(camL);
+    camera.lookAt(toLocal(worldAt(S.pos, ground + S.alt + 1.4)));
+  }
   sky.position.copy(camL);
 
   // Sol y Tierra
@@ -640,7 +700,15 @@ function step() {
     if (vis) o.label.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
   }
 
+  renderer.clear();
   renderer.render(scene, camera);
+  if (S.fp) {
+    const sd = sunDir();
+    const light = Math.max(0, Math.min(1, (sd[0] * S.pos[0] + sd[1] * S.pos[1] + sd[2] * S.pos[2]) * 4 + 0.2));
+    updateViewmodel(dt, t, me.userData.phase, Math.min(1, me.userData.speed / 3), S.cleaning, light, camera.aspect);
+    renderer.clearDepth();
+    renderer.render(vmScene, vmCamera);
+  }
 }
 
 let hudT = 0;

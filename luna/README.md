@@ -14,7 +14,7 @@ npm start          # abre http://localhost:3000
 
 Abre la página en dos pestañas para ver a dos astronautas a la vez.
 
-Controles: **WASD** o flechas para moverte, **Mayús** para correr, **espacio**
+Controles: **WASD** o flechas para moverte, **V** para cambiar entre primera y tercera persona, **Mayús** para correr, **espacio**
 para saltar (con gravedad lunar), **arrastrar** para girar la cámara, **rueda**
 para alejarte, **E** para encender o apagar la limpieza, **T** para la tienda.
 En el móvil aparece un joystick.

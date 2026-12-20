@@ -44,6 +44,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 #bar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; max-width: calc(100vw - 330px); }
 #hint { font-size: 13px; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 6px 10px; }
 
+#visor { position: fixed; inset: 0; pointer-events: none; display: none;
+  background: radial-gradient(ellipse 75% 70% at 50% 46%, transparent 62%, rgba(200, 150, 40, 0.05) 78%, rgba(10, 8, 4, 0.7) 100%); }
+body.fp #visor { display: block; }
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .label { position: absolute; transform: translate(-50%, -100%); font-size: 13px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); white-space: nowrap; }
 

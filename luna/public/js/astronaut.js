@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 const L = (color, o = {}) => new THREE.MeshLambertMaterial({ color, ...o });
 const P = (color, o = {}) => new THREE.MeshPhongMaterial({ color, ...o });
-const MAT = {
+export const MAT = {
   suit: L(0xeeebe4),
   suitShade: L(0xd6d2c8),
   joint: L(0x9aa1ab),
@@ -33,12 +33,12 @@ function mesh(geo, mat, x = 0, y = 0, z = 0) {
   m.position.set(x, y, z);
   return m;
 }
-const box = (w, h, d, mat, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), mat, x, y, z);
-const cap = (r, len, mat, x, y, z) => mesh(new THREE.CapsuleGeometry(r, len, 4, 14), mat, x, y, z);
-const cyl = (r1, r2, h, mat, x, y, z, seg = 16) => mesh(new THREE.CylinderGeometry(r1, r2, h, seg), mat, x, y, z);
-const sph = (r, mat, x, y, z) => mesh(new THREE.SphereGeometry(r, 20, 14), mat, x, y, z);
-const ring = (r, t, mat, x, y, z) => mesh(new THREE.TorusGeometry(r, t, 8, 24), mat, x, y, z);
-const group = (x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); return g; };
+export const box = (w, h, d, mat, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), mat, x, y, z);
+export const cap = (r, len, mat, x, y, z) => mesh(new THREE.CapsuleGeometry(r, len, 4, 14), mat, x, y, z);
+export const cyl = (r1, r2, h, mat, x, y, z, seg = 16) => mesh(new THREE.CylinderGeometry(r1, r2, h, seg), mat, x, y, z);
+export const sph = (r, mat, x, y, z) => mesh(new THREE.SphereGeometry(r, 20, 14), mat, x, y, z);
+export const ring = (r, t, mat, x, y, z) => mesh(new THREE.TorusGeometry(r, t, 8, 24), mat, x, y, z);
+export const group = (x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); return g; };
 
 function makeArm(side) {
   const shoulder = group(side * 0.37, 0.52, 0);
@@ -136,17 +136,100 @@ export function makeAstronaut() {
 }
 
 // ---------- Herramientas ----------
-function makeBroom() {
+// Escoba lunar "LUNA-1": mango telescópico de aluminio con empuñaduras de goma,
+// seguro del telescopio, casquillo atornillado, cabezal naranja con franja
+// reflectante y etiqueta, y 54 mechones de cerdas (raíz oscura, punta dorada
+// con polvo lunar) que se doblan al barrer.
+// El origen es la punta del mango; el mango baja por -Y hasta el cabezal.
+let broomLabel = null;
+function labelTexture() {
+  if (broomLabel) return broomLabel;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 48;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ff7a1a'; x.fillRect(0, 0, 256, 48);
+  x.fillStyle = '#1a0d00';
+  x.font = 'bold 30px "Chakra Petch", Arial, sans-serif';
+  x.textBaseline = 'middle';
+  x.fillText('LUNA-1', 14, 26);
+  x.beginPath(); x.arc(220, 24, 15, 0, 7); x.fill();
+  x.fillStyle = '#ff7a1a'; x.beginPath(); x.arc(226, 20, 13, 0, 7); x.fill(); // luna creciente
+  x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(0, 44, 256, 4);
+  broomLabel = new THREE.CanvasTexture(c);
+  broomLabel.colorSpace = THREE.SRGBColorSpace;
+  return broomLabel;
+}
+
+export function makeBroom() {
   const g = new THREE.Group();
-  g.add(cyl(0.022, 0.022, 1.35, MAT.wood, 0, -0.55, 0));
-  g.add(cyl(0.03, 0.03, 0.12, MAT.hivis, 0, 0.05, 0));
-  const head = group(0, -1.25, 0);
-  head.add(box(0.5, 0.08, 0.1, MAT.hivis));
-  head.add(box(0.48, 0.16, 0.07, MAT.bristle, 0, -0.11, 0));
+  // remate superior: tapa y argolla para colgarla
+  g.add(cyl(0.032, 0.03, 0.05, MAT.dark, 0, 0, 0));
+  const loop = ring(0.028, 0.007, MAT.metal, 0, 0.05, 0);
+  g.add(loop);
+  // empuñadura superior de goma con estrías
+  g.add(cyl(0.029, 0.029, 0.3, MAT.hivis, 0, -0.18, 0));
+  for (let i = 0; i < 6; i++) { const r = ring(0.029, 0.005, MAT.dark, 0, -0.06 - i * 0.045, 0); r.rotation.x = Math.PI / 2; g.add(r); }
+  // tubo interior (aluminio)
+  g.add(cyl(0.019, 0.019, 0.5, MAT.metal, 0, -0.58, 0, 12));
+  // empuñadura del medio, para la otra mano
+  g.add(cyl(0.027, 0.027, 0.16, MAT.hivis, 0, -0.62, 0));
+  for (const y of [-0.55, -0.69]) { const r = ring(0.027, 0.006, MAT.dark, 0, y, 0); r.rotation.x = Math.PI / 2; g.add(r); }
+  // seguro del telescopio con palanca
+  g.add(cyl(0.032, 0.032, 0.07, MAT.dark, 0, -0.86, 0));
+  const lever = box(0.018, 0.09, 0.02, MAT.hivis, 0.036, -0.85, 0);
+  lever.rotation.z = 0.15;
+  g.add(lever);
+  // tubo exterior con franja reflectante y marcas de medida
+  g.add(cyl(0.024, 0.024, 0.62, MAT.metal, 0, -1.2, 0, 12));
+  g.add(cyl(0.0245, 0.0245, 0.06, MAT.reflect, 0, -1.08, 0, 12));
+  for (let i = 0; i < 5; i++) g.add(box(0.004, 0.012, 0.012, MAT.dark, 0, -0.95 - i * 0.04, 0.022));
+  // casquillo cónico atornillado
+  g.add(cyl(0.026, 0.05, 0.11, MAT.metal, 0, -1.56, 0));
+  for (const s of [-1, 1]) g.add(sph(0.011, MAT.dark, s * 0.04, -1.58, 0.02));
+
+  // cabezal
+  const head = group(0, -1.66, 0);
   g.add(head);
+  const shell = cap(0.06, 0.46, MAT.hivis);
+  shell.rotation.z = Math.PI / 2;
+  shell.scale.set(1, 1, 0.95);
+  head.add(shell);
+  head.add(box(0.5, 0.022, 0.125, MAT.reflect, 0, 0.045, 0));
+  head.add(box(0.6, 0.03, 0.135, MAT.dark, 0, -0.055, 0)); // parachoques
+  head.add(box(0.03, 0.018, 0.02, MAT.led, 0.2, 0.06, 0.04));
+  const labelMat = new THREE.MeshBasicMaterial({ map: labelTexture() });
+  for (const s of [-1, 1]) {
+    const lab = mesh(new THREE.PlaneGeometry(0.3, 0.056), labelMat, 0, 0.005, s * 0.0585);
+    if (s < 0) lab.rotation.y = Math.PI;
+    head.add(lab);
+  }
+  // cerdas: 3 filas x 18 mechones, abiertas hacia los lados
+  const brush = group(0, -0.07, 0);
+  head.add(brush);
+  const N = 54;
+  const roots = new THREE.InstancedMesh(new THREE.BoxGeometry(0.016, 0.05, 0.016), L(0x3a2a1a), N);
+  const tips = new THREE.InstancedMesh(new THREE.BoxGeometry(0.014, 0.12, 0.014).translate(0, -0.06, 0), L(0xffffff), N);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
+  let i = 0, seed = 3;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let row = 0; row < 3; row++)
+    for (let k = 0; k < 18; k++, i++) {
+      const x = -0.27 + (k / 17) * 0.54, z = (row - 1) * 0.036;
+      e.set((row - 1) * 0.12 + (rnd() - 0.5) * 0.1, 0, -x * 0.5 + (rnd() - 0.5) * 0.08);
+      q.setFromEuler(e);
+      m.compose(new THREE.Vector3(x, -0.01, z), q, new THREE.Vector3(1, 1, 1));
+      roots.setMatrixAt(i, m);
+      m.compose(new THREE.Vector3(x, -0.03, z), q, new THREE.Vector3(1, 0.85 + rnd() * 0.3, 1));
+      tips.setMatrixAt(i, m);
+      col.setHSL(0.12 + rnd() * 0.02, 0.6, 0.48 + rnd() * 0.12);
+      if (rnd() < 0.25) col.lerp(new THREE.Color(0x9a9a98), 0.6); // polvo lunar
+      tips.setColorAt(i, col);
+    }
+  brush.add(roots, tips);
+  g.userData = { brush, head };
   return g;
 }
-function makeNozzle() {
+export function makeNozzle() {
   const g = new THREE.Group();
   g.add(cyl(0.035, 0.035, 1.1, MAT.metal, 0, -0.5, 0));
   g.add(box(0.42, 0.07, 0.16, MAT.dark, 0, -1.08, 0.04));
@@ -229,7 +312,7 @@ function makeLaser() {
 }
 
 // Herramienta en la mano: control remoto pequeño
-function makeRemote() {
+export function makeRemote() {
   const g = new THREE.Group();
   g.add(box(0.1, 0.16, 0.04, MAT.dark, 0, -0.08, 0.05));
   g.add(box(0.06, 0.04, 0.01, MAT.led, 0, -0.05, 0.075));
@@ -245,7 +328,7 @@ export function setAvatarTool(av, id) {
   u.tool = id;
   u.toolObj = null;
   u.inHand = null;
-  if (id === 'escoba') u.inHand = makeBroom();
+  if (id === 'escoba') { u.inHand = makeBroom(); u.inHand.scale.setScalar(0.8); }
   else if (id === 'aspiradora') {
     u.inHand = makeNozzle();
     u.toolObj = new THREE.Group();
@@ -306,7 +389,10 @@ export function animateAvatar(av, speed, air, cleaning, dt, t) {
       const sweep = cleaning ? Math.sin(t * (tool === 'escoba' ? 5 : 3)) : 0;
       rArm = -0.55; rElb = -0.35; rArmZ = -0.15 + sweep * 0.25;
       lArm = -0.65; lElb = -0.6; lArmZ = -0.35;
-      if (u.inHand) { u.inHand.rotation.x = 0.55; u.inHand.rotation.z = sweep * 0.15; }
+      if (u.inHand) {
+        u.inHand.rotation.x = 0.55; u.inHand.rotation.z = sweep * 0.15;
+        if (u.inHand.userData.brush) u.inHand.userData.brush.rotation.z = -Math.cos(t * 5) * 0.35 * (cleaning ? 1 : 0);
+      }
     } else if (tool === 'dron' || tool === 'laser') {
       rArm = -1.1; rElb = -0.5; rArmZ = -0.1;
       if (u.inHand) u.inHand.rotation.x = 1.2;
