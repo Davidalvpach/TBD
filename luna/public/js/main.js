@@ -7,6 +7,7 @@ import {
 import { TOOL_ORDER } from '../shared/game-core.js';
 import { buildIndex } from './terrain-build.js';
 import { connect } from './net.js';
+import { makeAstronaut, setAvatarTool, animateAvatar } from './astronaut.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n, d = 0) => n.toLocaleString('es', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -296,66 +297,7 @@ const dust = (() => {
 })();
 
 // ---------------- Astronautas ----------------
-const M = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
-const mats = { suit: M(0xf2f2ee), visor: M(0xd9a030, { emissive: 0x3a2000 }), dark: M(0x30343a), hivis: M(0xff7a1a, { emissive: 0x401800 }), metal: M(0x9aa0a8) };
-function box(w, h, d, m, x = 0, y = 0, z = 0) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); return o; }
-function cyl(r, h, m, x = 0, y = 0, z = 0) { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 12), m); o.position.set(x, y, z); return o; }
-
-function makeAstronaut() {
-  const g = new THREE.Group();
-  const body = new THREE.Group();
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.6, 4, 12), mats.suit);
-  torso.position.y = 0.95; body.add(torso);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.27, 20, 14), mats.suit);
-  helmet.position.y = 1.62; body.add(helmet);
-  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2.2), mats.visor);
-  visor.rotation.x = Math.PI / 2; visor.position.set(0, 1.63, 0.1); body.add(visor);
-  body.add(box(0.5, 0.6, 0.25, mats.suit, 0, 1.1, -0.32));
-  body.add(box(0.52, 0.08, 0.3, mats.hivis, 0, 1.22, -0.32));
-  body.add(cyl(0.1, 0.55, mats.suit, -0.13, 0.28, 0), cyl(0.1, 0.55, mats.suit, 0.13, 0.28, 0));
-  g.add(body);
-  g.userData = { body, tool: null, toolObj: null };
-  return g;
-}
-
-function makeTool(id) {
-  const t = new THREE.Group();
-  if (id === 'escoba') {
-    const s = cyl(0.025, 1.4, mats.metal); s.rotation.x = 0.6; s.position.set(0.32, 0.7, 0.35); t.add(s);
-    t.add(box(0.4, 0.12, 0.12, mats.hivis, 0.32, 0.08, 0.72));
-  } else if (id === 'aspiradora') {
-    t.add(box(0.36, 0.45, 0.3, mats.hivis, 0, 1.1, -0.55));
-    const h = cyl(0.04, 1.3, mats.dark); h.rotation.x = 0.7; h.position.set(0.3, 0.6, 0.35); t.add(h);
-    t.add(box(0.5, 0.06, 0.18, mats.dark, 0.3, 0.05, 0.75));
-  } else if (id === 'barredora') {
-    t.add(box(2.2, 0.6, 3, mats.hivis, 0, 0.75, 0));
-    for (const [x, z] of [[-1.15, 1], [1.15, 1], [-1.15, -1], [1.15, -1]]) { const w = cyl(0.42, 0.3, mats.dark, x, 0.42, z); w.rotation.z = Math.PI / 2; t.add(w); }
-    const b = cyl(0.3, 2.4, mats.metal, 0, 0.3, 1.8); b.rotation.z = Math.PI / 2; t.add(b);
-    t.userData.seat = 1.05;
-  } else if (id === 'dron') {
-    const d = new THREE.Group();
-    d.add(box(0.8, 0.25, 0.8, mats.hivis));
-    for (const [x, z] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) d.add(cyl(0.32, 0.04, mats.dark, x, 0.12, z));
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(3, 4, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xff9a40, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }));
-    beam.position.y = -2; d.add(beam);
-    d.position.y = 4.5; t.add(d); t.userData.hover = d;
-  } else if (id === 'laser') {
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 3000, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xff6a10, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
-    beam.position.y = 1500; t.add(beam); t.userData.beam = beam;
-    t.add(box(0.36, 0.4, 0.3, mats.hivis, 0, 1.1, -0.55));
-  }
-  return t;
-}
-function setAvatarTool(av, id) {
-  const u = av.userData;
-  if (u.tool === id) return;
-  if (u.toolObj) av.remove(u.toolObj);
-  u.tool = id;
-  u.toolObj = makeTool(id);
-  av.add(u.toolObj);
-  u.body.position.y = u.toolObj.userData.seat || 0;
-}
-function placeAvatar(av, d, alt, heading, t) {
+function placeAvatar(av, d, alt, heading) {
   const fr = frame(d);
   const g = terrainHeight(d[0], d[1], d[2]);
   av.position.copy(toLocal(worldAt(d, g + alt)));
@@ -363,9 +305,6 @@ function placeAvatar(av, d, alt, heading, t) {
   const fw = toLocalVec([fr.n[0] * Math.cos(heading) + fr.e[0] * Math.sin(heading), fr.n[1] * Math.cos(heading) + fr.e[1] * Math.sin(heading), fr.n[2] * Math.cos(heading) + fr.e[2] * Math.sin(heading)]).normalize();
   const x = new THREE.Vector3().crossVectors(up, fw).normalize();
   av.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up, fw));
-  const u = av.userData.toolObj?.userData;
-  if (u?.hover) u.hover.position.y = 4.5 + Math.sin(t * 2) * 0.3;
-  if (u?.beam) u.beam.material.opacity = 0.35 + 0.2 * Math.sin(t * 12);
 }
 
 const me = makeAstronaut();
@@ -613,6 +552,7 @@ function step() {
     fwd -= joy.y; side += joy.x;
   }
   const l = Math.hypot(fwd, side);
+  let mySpeed = 0;
   if (l > 0.05) {
     if (l > 1) { fwd /= l; side /= l; }
     const tool = S.tools[S.me.tool];
@@ -622,6 +562,7 @@ function step() {
     const de = (ce * fwd + cn * side) * d, dn = (cn * fwd - ce * side) * d;
     S.pos = offsetDir(S.pos, de, dn, fr);
     S.walked += d;
+    mySpeed = d / dt;
     const target = Math.atan2(de, dn);
     let diff = ((target - S.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
     S.heading += diff * Math.min(1, dt * 10);
@@ -652,11 +593,14 @@ function step() {
   }
 
   // Avatares
-  placeAvatar(me, S.pos, S.alt, S.heading, t);
+  placeAvatar(me, S.pos, S.alt, S.heading);
+  animateAvatar(me, mySpeed, S.alt, S.cleaning, dt, t);
   for (const o of S.others.values()) {
     const k = Math.min(1, dt * 8);
+    const prev = o.pos;
     o.pos = normalize([o.pos[0] + (o.target[0] - o.pos[0]) * k, o.pos[1] + (o.target[1] - o.pos[1]) * k, o.pos[2] + (o.target[2] - o.pos[2]) * k]);
-    placeAvatar(o.av, o.pos, o.a, o.h, t);
+    placeAvatar(o.av, o.pos, o.a, o.h);
+    animateAvatar(o.av, dt > 0 ? surfaceDist(prev, o.pos) / dt : 0, o.a, true, dt, t);
   }
 
   // Cámara en tercera persona
@@ -690,7 +634,7 @@ function step() {
   // Etiquetas de nombres
   const v = new THREE.Vector3();
   for (const o of S.others.values()) {
-    v.copy(o.av.position).add(toLocalVec(frame(o.pos).u).multiplyScalar(2.3)).project(camera);
+    v.copy(o.av.position).add(toLocalVec(frame(o.pos).u).multiplyScalar(2.5)).project(camera);
     const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && o.av.position.distanceTo(camL) < 400;
     o.label.style.display = vis ? '' : 'none';
     if (vis) o.label.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
