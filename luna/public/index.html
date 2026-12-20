@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Limpia la Luna</title>
+<meta name="claude:search" content="Juego multijugador en el navegador donde astronautas limpian la Luna a escala real, de 38 millones de km². Caminas en 3D sobre cráteres, limpias el regolito con escoba, aspiradora, barredora, dron o láser orbital, ganas créditos y compras herramientas. Fondo negro con estrellas, la Tierra en el cielo y un contador global del porcentaje de Luna limpia.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="labels"></div>
+
+<section id="global" class="panel">
+  <h2>Luna limpia</h2>
+  <p id="pct" class="big">0 %</p>
+  <p id="m2">0 m² de 37.900.000 km²</p>
+  <p id="online"><span id="dot"></span><span id="netmode">Conectando…</span></p>
+</section>
+
+<section id="me" class="panel">
+  <p class="credits"><span id="credits">0</span> <small>créditos</small></p>
+  <p id="toolname">Escoba lunar</p>
+  <p id="rate"></p>
+  <p id="coords"></p>
+  <p id="near"></p>
+</section>
+
+<section id="mapbox" class="panel">
+  <canvas id="map" width="256" height="128"></canvas>
+  <label for="warp">Viajar a</label>
+  <select id="warp"></select>
+</section>
+
+<nav id="bar">
+  <button id="bclean" class="on" title="Tecla E">Limpiar: sí</button>
+  <button id="bshop" title="Tecla T">Tienda</button>
+  <span id="hint">WASD para moverte · arrastra para girar la cámara · rueda para alejarte · espacio para saltar</span>
+</nav>
+
+<div id="joy" aria-hidden="true"><div id="knob"></div></div>
+<button id="bjump" aria-label="Saltar">⤒</button>
+
+<div id="toasts"></div>
+
+<div id="start" class="modal open">
+  <form id="startform" class="card">
+    <h1>Limpia la Luna</h1>
+    <p>La Luna está sucia. Toda ella: 37,9 millones de km² de regolito por pulir. Únete a la cuadrilla, limpia, gana créditos y consigue mejores herramientas.</p>
+    <label for="name">Tu nombre de astronauta</label>
+    <input id="name" maxlength="20" autocomplete="nickname" required>
+    <button type="submit" class="primary">Empezar a limpiar</button>
+    <p id="loading" class="muted">Cargando la Luna…</p>
+  </form>
+</div>
+
+<div id="shop" class="modal">
+  <div class="card wide">
+    <header><h2>Tienda de herramientas</h2><button class="close" data-close="shop" aria-label="Cerrar">×</button></header>
+    <p class="muted">Cada metro que limpias te da créditos. Las herramientas grandes limpian más rápido.</p>
+    <div id="items"></div>
+  </div>
+</div>
+
+<div id="pay" class="modal">
+  <div class="card">
+    <header><h2>Pago</h2><button class="close" data-close="pay" aria-label="Cerrar">×</button></header>
+    <p id="paywhat"></p>
+    <p class="big" id="payprice"></p>
+    <p class="muted">Pago de demostración: no se cobra nada. Con una clave de Stripe en el servidor, este botón abre la página de pago real de Stripe.</p>
+    <button id="paybtn" class="primary">Simular pago</button>
+  </div>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

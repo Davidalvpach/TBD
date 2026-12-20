@@ -1,0 +1,17 @@
+{
+  "name": "limpia-la-luna",
+  "version": "1.0.0",
+  "description": "Juego web multijugador: limpia la Luna a escala real",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "three": "0.187.0",
+    "ws": "^8.23.4"
+  },
+  "type": "module",
+  "private": true
+}

@@ -1,0 +1,12 @@
+import { buildTerrain, buildMap } from './terrain-build.js';
+
+onmessage = (e) => {
+  const d = e.data;
+  if (d.type === 'terrain') {
+    const r = buildTerrain(d.origin);
+    postMessage({ type: 'terrain', id: d.id, origin: d.origin, ...r }, [r.pos.buffer, r.nrm.buffer, r.alb.buffer]);
+  } else if (d.type === 'map') {
+    const m = buildMap();
+    postMessage({ type: 'map', ...m }, [m.px.buffer]);
+  }
+};
