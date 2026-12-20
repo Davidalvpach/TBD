@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.module.js",
+  "three/addons/": "/node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+// Café Blocky – Episodio 3 «Un café a la vez» (57 s). Night street race, neon, rain. Voice starts match mix_ep3.sh.
+import * as THREE from 'three';
+import { createCharacter } from './lib/character.js';
+import { newMachine, rainSystem } from './lib/ep2.js';
+import { buildCity, banner, cup, kart, screenFace, puffPool, confetti, speedLines } from './lib/ep3.js';
+import { lerp, ease, seg, spring, pulse, textTexture, rng, LOOK, clamp } from './lib/common.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+LOOK.lowpoly = true;
+
+const W = 720, H = 1280;
+const STYLE = { key: 2.0, exposure: 0.95, fovScale: 0.85, aperture: 0.018, maxblur: 0.007 };
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = STYLE.exposure;
+document.body.appendChild(renderer.domElement);
+
+const NAVY = 0x070b16;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(NAVY);
+scene.fog = new THREE.Fog(NAVY, 8, 55);
+scene.add(new THREE.HemisphereLight(0x3a4a7a, 0x0a0a12, 0.35));
+const moon = new THREE.DirectionalLight(0x6f8cff, 0.75); moon.position.set(-6, 9, 4); scene.add(moon, moon.target);
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.05, 160);
+scene.add(camera);
+const keyLight = new THREE.PointLight(0xfff0dc, STYLE.key, 0, 2); keyLight.position.set(0.55, 0.5, 0); camera.add(keyLight);
+// neon fill lights that ride along with the camera (pink left, cyan right) – they flicker when passing signs
+const neonL = new THREE.PointLight(0xff3bd4, 6, 9, 1.5), neonR = new THREE.PointLight(0x5ff3ff, 6, 9, 1.5);
+scene.add(neonL, neonR);
+
+const city = buildCity(scene);
+const rain = rainSystem(scene, new THREE.Vector3(0, 0, 0), { n: 1100, w: 12, d: 16, h: 7 });
+const streaks = speedLines(scene);
+const startBanner = banner('SALIDA', { color: '#ffd27a' }); startBanner.position.z = -1.7; scene.add(startBanner);
+const finishBanner = banner('META', { checker: true, color: '#ffffff' }); scene.add(finishBanner);
+
+// ---------------- karts + cast ----------------
+const LANE_B = -1.3, LANE_C = 1.3;
+const kB = kart(); kB.group.position.x = LANE_B; scene.add(kB.group);
+const kC = kart({ color: 0xe8ecf0, trim: 0x2fa8ff, glow: 0x2fa8ff, espresso: false }); kC.group.position.x = LANE_C; scene.add(kC.group);
+kC.flames.forEach(f => { f.material.color.set(0x4fb4ff); });
+kC.flameLight.color.set(0x4fb4ff); kC.steer.visible = false; kC.dash.visible = false;
+const c3000 = newMachine(); c3000.scale.setScalar(0.78); c3000.position.set(0, 0.5, 0.15); c3000.rotation.y = Math.PI; kC.body.add(c3000);
+const FACES = Object.fromEntries(['smug', 'talk', 'talk2', 'turbo', 'angry', 'shock'].map(k => [k, screenFace(k)]));
+function c3Face(k) { c3000.userData.screen.material.map = FACES[k]; c3000.userData.screen.material.needsUpdate = true; }
+const screenGlow = new THREE.PointLight(0x5ff3ff, 1.2, 1.6, 1.5); screenGlow.position.set(0, 0.5 + 0.68 * 0.78, -0.5); kC.body.add(screenGlow);
+
+const blocky = createCharacter({ antenna: true, apron: 0x8a5634 });
+blocky.root.position.set(0, -0.12, 0.25); blocky.root.rotation.y = Math.PI; kB.body.add(blocky.root);
+const glowFill = new THREE.PointLight(0xcfe9ff, 0.6, 2.6, 1.5); glowFill.position.set(0, 2.2, -0.6); kB.body.add(glowFill);
+const hoodCup = cup(0.085, 0.14); hoodCup.position.set(0, 0.69, -0.72); kB.body.add(hoodCup);
+const spill = new THREE.Mesh(new THREE.CircleGeometry(0.22, 9), new THREE.MeshStandardMaterial({ color: 0x4a2614, roughness: 0.25 }));
+spill.rotation.x = -Math.PI / 2; spill.position.set(0.08, 0.695, -0.78); spill.scale.set(1.3, 0.8, 1); spill.visible = false; kB.body.add(spill);
+const drips = [];
+for (let i = 0; i < 4; i++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), new THREE.MeshStandardMaterial({ color: 0x4a2614, roughness: 0.2 })); d.scale.y = 1.5; d.visible = false; scene.add(d); drips.push(d); }
+
+const mini = createCharacter({ color: 0x7ed957, accent: 0xeaffd8, scale: 0.6 });
+scene.add(mini.root);
+const flags = [mini.armL, mini.armR].map(a => {
+  const g = new THREE.Group(); const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 5), new THREE.MeshStandardMaterial({ color: 0xdddddd }));
+  stick.position.y = -0.3; g.add(stick);
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.3), new THREE.MeshStandardMaterial({ color: 0xff2a2a, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x550000 }));
+  cloth.position.set(0.22, -0.48, 0); g.add(cloth);
+  g.position.set(0, -0.68, 0.05); a.add(g); return g;
+});
+
+const gris = createCharacter({ color: 0x9aa0a8, accent: 0xd5d9de, scale: 1.05, legLen: 0.8, torsoH: 0.78, browStyle: 'stern', hat: { color: 0x3d3f46 }, chestPanel: false, cheeks: false });
+scene.add(gris.root);
+const grisCup = cup(0.08, 0.13); grisCup.rotation.x = Math.PI; grisCup.position.set(0, -0.6, 0.15); gris.armR.add(grisCup);
+
+const crowd = [];
+{
+  const r = rng(12), cols = [0xff6b8a, 0x7ab8ff, 0xffd23f, 0x8fdc6a, 0xc792ff, 0xff9f43, 0x4ecdc4, 0xf78fb3, 0xa0e7a0, 0xffb3a7, 0x9ad0ff, 0xe0c3fc, 0xfff07a, 0x7dd3c0];
+  for (let i = 0; i < 14; i++) {
+    const c = createCharacter({ color: cols[i], accent: 0xfff4dc, scale: 0.62 + r() * 0.3, browStyle: r() > 0.7 ? 'stern' : 'happy', antenna: r() > 0.8 });
+    const side = i % 2 ? 1 : -1;
+    c.userData = { side, x: side * (4.4 + r() * 1.2), dz: -4 + r() * 9, ph: r() * 6.28, rx: side * (2.4 + r() * 0.9), rdz: 1.5 + r() * 7 };
+    scene.add(c.root); crowd.push(c);
+  }
+}
+
+// ---------------- particles ----------------
+const smoke = puffPool(scene, 36, 0xc9ced8, 0.45);
+const steam = puffPool(scene, 30, 0xffffff, 0.55);
+const confet = confetti(scene, 90);
+
+// ---------------- post-processing ----------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = min(c, vec4(30.0)); }`,
+}));
+const bokeh = new BokehPass(scene, camera, { focus: 3, aperture: STYLE.aperture, maxblur: STYLE.maxblur });
+composer.addPass(bokeh);
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.55, 0.5, 0.92));
+composer.addPass(new OutputPass());
+const grain = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, flash: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform float flash; varying vec2 vUv;
+    float rnd(vec2 c){ return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      c.rgb += (rnd(vUv * vec2(720.0, 1280.0) + fract(time) * 91.0) - 0.5) * 0.045;
+      float d = distance(vUv, vec2(0.5)); c.rgb *= mix(1.0, 0.35, smoothstep(0.32, 0.8, d));
+      c.rgb = mix(c.rgb, vec3(1.0), flash);
+      gl_FragColor = c; }`,
+});
+composer.addPass(grain);
+
+// ---------------- HUD ----------------
+const hud = new THREE.Scene(), hudCam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, -1, 1);
+function hudSprite() { const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, toneMapped: false, depthTest: false })); s.visible = false; hud.add(s); return s; }
+const subSprite = hudSprite(), titleSprite = hudSprite();
+const texCache = {};
+function subTex(text) {
+  return texCache['s' + text] ??= (() => {
+    const c = document.createElement('canvas'); c.width = 1240; c.height = 220; const g = c.getContext('2d');
+    g.font = '600 54px "DejaVu Sans", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const words = text.split(' '), lines = []; let line = '';
+    for (const w of words) { const tryL = line ? line + ' ' + w : w; if (g.measureText(tryL).width > 1100 && line) { lines.push(line); line = w; } else line = tryL; }
+    lines.push(line);
+    lines.forEach((l, i) => { const y = 110 + (i - (lines.length - 1) / 2) * 66;
+      g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = 14; g.fillStyle = '#ffffff'; g.fillText(l, 620, y); });
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+}
+const titleTex = s => texCache['t' + s] ??= textTexture(s, { w: 1024, h: 300, color: '#ffffff', font: '600 120px "DejaVu Sans", Arial, sans-serif', padding: 40 });
+const SUBS = [
+  [0.4, 2.9, 'Esta noche… no se sirve café.'],
+  [3.9, 6.0, 'Medianoche. Calle Espresso.'],
+  [7.6, 11.4, '¿Una carrerita, Blocky? El que pierda… cierra su café.'],
+  [12.3, 12.9, 'Trato.'],
+  [14.0, 16.5, '¡En sus marcas… listos…'], [17.0, 17.6, '¡FUERA!'],
+  [24.6, 26.4, '¡Modo turbo activado!'],
+  [30.0, 31.2, 'Hora del espresso.'],
+  [41.6, 43.3, '¿Y… mi café?'],
+  [46.6, 49.8, 'Yo vivo mi vida… un café a la vez.'],
+  [51.6, 52.7, '…¿Revancha?'],
+];
+function updateHud(t) {
+  subSprite.visible = false;
+  for (const [a, b, text] of SUBS) if (t >= a - 0.05 && t < b + 0.25) {
+    subSprite.visible = true; subSprite.material.map = subTex(text); subSprite.material.needsUpdate = true;
+    subSprite.material.opacity = Math.min(1, (t - a + 0.05) / 0.12, (b + 0.25 - t) / 0.15);
+    subSprite.scale.set(700, 124, 1); subSprite.position.set(0, H * 0.18, 0);
+  }
+}
+function showTitle(text, t, a, b, y = 0.02) {
+  if (t < a || t > b) return;
+  titleSprite.visible = true; titleSprite.material.map = titleTex(text); titleSprite.material.needsUpdate = true;
+  const k = ease(seg(t, a, a + 0.5)), out = 1 - seg(t, b - 0.4, b);
+  titleSprite.scale.set(600, 600 * 300 / 1024, 1); titleSprite.position.set(0, H * y, 0); titleSprite.material.opacity = k * out;
+}
+
+export const DURATION = 57;
+
+// ---------------- race kinematics ----------------
+// race time slows down for the photo finish
+const rt = t => t < 36.6 ? t : 36.6 + (Math.min(t, 39.6) - 36.6) * 0.25;
+const base = r => r < 17 ? 0 : r < 20 ? 4 * (r - 17) ** 2 : 36 + 24 * (r - 20);
+const speedAt = r => r < 17 ? 0 : r < 20 ? 8 * (r - 17) : 24;
+const gC = r => (r < 24 ? 0.35 * Math.sin(r * 1.7) * seg(r, 17.5, 19) : 0) + 5 * ease(seg(r, 24.6, 27.6)) + 0.25 * Math.sin(r * 2.3) * seg(r, 27.6, 29);
+const gB = r => (r < 24 ? 0.35 * Math.sin(r * 1.3 + 2) * seg(r, 17.5, 19) : 0) + 5.4 * ease(seg(r, 32.3, 37.2));
+const NOSE = 1.5;
+const zB = r => -(base(r) + gB(r)), zC = r => -(base(r) + gC(r));
+const R_CROSS = 37.05;
+const ZF = zB(R_CROSS) - NOSE; // finish line where Blocky's nose crosses
+finishBanner.position.z = ZF;
+const ZS = ZF - 26; // where the karts end up after the race
+const T_CROSS = 36.6 + (R_CROSS - 36.6) / 0.25;
+
+// ---------------- helpers ----------------
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+let shakeAmt = 0;
+const UP = V(0, 1, 0);
+function cam(px, py, pz, lx, ly, lz, fov = 40, up = UP) {
+  fov *= STYLE.fovScale;
+  const s = shakeAmt, tt = performance.now ? 0 : 0;
+  camera.up.copy(up);
+  camera.position.set(px + s * (Math.sin(curT * 61) * 0.6), py + s * Math.sin(curT * 47 + 1) * 0.5, pz);
+  camera.lookAt(lx, ly, lz);
+  bokeh.uniforms.focus.value = Math.hypot(px - lx, py - ly, pz - lz);
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+let curT = 0;
+const inWin = (t, a, b) => t >= a && t < b;
+function talk(c, t, a, b, type = 'smile', base0 = 0.2) {
+  if (!inWin(t, a, b)) return false;
+  const o = 0.5 + 0.5 * Math.sin((t - a) * 19) * Math.sin((t - a) * 7.3 + 1);
+  if (type === 'flat') c.setMouth(o > 0.55 ? 'o' : 'flat', 0); else c.setMouth(type, base0 + o * 0.7);
+  return true;
+}
+function c3Talk(t, a, b, faceA = 'talk', faceB = 'talk2') {
+  if (!inWin(t, a, b)) return false;
+  c3Face(Math.sin((t - a) * 19) * Math.sin((t - a) * 7.3 + 1) > 0 ? faceB : faceA); return true;
+}
+function blinkAt(c, t, times) { times.forEach(tb => { const b = seg(t, tb, tb + 0.18); if (b > 0 && b < 1) c.blink(Math.sin(b * Math.PI)); }); }
+function emit(list, t, t0, t1, originAt, { life = 1.2, rise = 0.6, grow = 1.6, drift = V(0, 0, 0.8), spread = 0.3, opacity = 0.5 } = {}) {
+  const n = list.length;
+  list.forEach((p, i) => {
+    const birth = t0 + (i / n) * (t1 - t0), age = t - birth;
+    if (age < 0 || age > life || birth > t1) return;
+    const o = originAt(birth), [a, b, c] = p.userData.seed;
+    p.visible = true;
+    p.position.set(o.x + (a - 0.5) * spread + drift.x * age, o.y + rise * age + (b - 0.5) * 0.1, o.z + (c - 0.5) * spread + drift.z * age);
+    p.scale.setScalar(0.3 + age * grow); p.material.opacity = opacity * (1 - age / life);
+  });
+}
+const headB = () => { blocky.head.updateWorldMatrix(true, false); return blocky.head.getWorldPosition(new THREE.Vector3()); };
+
+function placeKarts(t) {
+  const r = rt(t);
+  let b, c, vB, vC;
+  if (t < 39.6) {
+    b = zB(r); c = zC(r);
+    const v = t < 36.6 ? speedAt(r) : speedAt(r) * 0.25;
+    vB = v; vC = v;
+  } else { // stopped after the race; C rolls up at the end
+    b = ZS; c = ZS + 2.2 - 2.2 * ease(seg(t, 50.3, 51.8)); vB = 0; vC = 0;
+  }
+  kB.group.position.z = b; kC.group.position.z = c;
+  const distB = -b, distC = -c;
+  kB.wheels.forEach(w => w.rotation.x = -distB / 0.25);
+  kC.wheels.forEach(w => w.rotation.x = -distC / 0.25);
+  const vib = (v, ph) => v > 0 ? Math.sin(t * 40 + ph) * 0.006 : Math.sin(t * 25 + ph) * 0.004; // idle rumble
+  kB.body.position.y = vib(vB, 0); kC.body.position.y = vib(vC, 1);
+  kB.body.rotation.x = 0; kC.body.rotation.x = 0;
+  // speedometer needle
+  const sp = t < 39.6 ? speedAt(r) / 24 : 0;
+  kB.needle.rotation.z = -(-2.3 + sp * 3.6 + (t > 32.3 && t < 39.6 ? 0.7 + Math.sin(t * 30) * 0.05 : 0));
+  return { b, c, v: vB };
+}
+
+function updateCrowd(t, anchorZ, mode) {
+  crowd.forEach((c, i) => {
+    c.reset();
+    const u = c.userData;
+    if (mode === 'road') { c.root.position.set(u.rx, 0, anchorZ + u.rdz); c.root.rotation.y = Math.atan2(-u.rx * 0.6, -u.rdz); }
+    else { c.root.position.set(u.x, 0.16, anchorZ + u.dz); c.root.rotation.y = -u.side * Math.PI / 2; }
+    const cheer = mode === 'cheer' || mode === 'road';
+    const k = cheer ? 1 : 0.35;
+    const ph = t * (cheer ? 9 : 4) + u.ph;
+    c.armL.rotation.x = -(cheer ? 2.6 : 0.4) - Math.sin(ph) * 0.4 * k; c.armR.rotation.x = -(cheer ? 2.6 : 0.4) - Math.sin(ph + 1) * 0.4 * k;
+    c.armL.rotation.z = 0.3 * k; c.armR.rotation.z = -0.3 * k;
+    c.body.position.y = cheer ? Math.abs(Math.sin(ph * 0.5)) * 0.25 : 0;
+    c.setMouth(cheer ? 'o' : 'smile', 0.4);
+    blinkAt(c, t, [1.2 + i * 0.7, 9 + i * 0.5, 22 + i, 44 + i * 0.3]);
+  });
+}
+
+function update(t) {
+  curT = t;
+  blocky.reset(); mini.reset(); gris.reset();
+  titleSprite.visible = false; shakeAmt = 0;
+  [...smoke, ...steam, ...confet, ...drips].forEach(p => p.visible = false);
+  kB.flames.forEach(f => f.visible = false); kC.flames.forEach(f => f.visible = false); kB.flameLight.intensity = 0; kC.flameLight.intensity = 0;
+  streaks.lines.material.opacity = 0;
+  grain.uniforms.flash.value = 0;
+  c3Face('smug');
+  hoodCup.visible = true; hoodCup.rotation.set(0, 0, 0); hoodCup.position.set(0, 0.69, -0.72); hoodCup.userData.coffee.visible = true; spill.visible = false;
+  kB.button.position.y = 0.72; kB.button.material.emissiveIntensity = 0.6; kB.cover.rotation.x = 0; kB.cover.position.set(0.4, 0.77, -0.66);
+  gris.root.visible = false; mini.root.visible = false;
+
+  const { b, c, v } = placeKarts(t);
+
+  // Blocky in his seat: legs forward, hands on the wheel
+  blocky.legL.rotation.x = blocky.legR.rotation.x = -Math.PI / 2;
+  blocky.armL.rotation.x = blocky.armR.rotation.x = -1.05; blocky.armL.rotation.z = 0.25; blocky.armR.rotation.z = -0.25;
+  blocky.setGlow(0.6);
+  blinkAt(blocky, t, [3.2, 6.5, 9.8, 13.4, 20.1, 23.3, 34.2, 40.4, 45.2, 50.2, 54.6]);
+
+  // crowd placement
+  if (t < 17.5) updateCrowd(t, 0, 'watch');
+  else if (t < 39.6) updateCrowd(t, ZF, t > T_CROSS ? 'cheer' : 'watch');
+  else updateCrowd(t, ZS, 'road');
+
+  // city + weather follow the camera (set after the camera is placed below)
+  const after = () => {
+    city.update(camera.position.z);
+    rain.lines.position.set(camera.position.x, 0, camera.position.z - 3); rain.update(t);
+    const passing = v > 1 ? 0.55 + 0.45 * Math.sin(-camera.position.z * 0.35) : 1;
+    neonL.position.set(camera.position.x - 3.4, 3.2, camera.position.z - 2.5); neonL.intensity = 6 * passing;
+    neonR.position.set(camera.position.x + 3.4, 3.2, camera.position.z - 4.5); neonR.intensity = 6 * (v > 1 ? 0.55 + 0.45 * Math.cos(-camera.position.z * 0.29) : 1);
+    if (v > 6) { streaks.lines.material.opacity = 0.35 * clamp(v / 24); streaks.update(t, camera.position.x, camera.position.z, v); }
+  };
+
+  const hB = () => headB();
+  // =============== 0–3.4  hook: Blocky's eyes ===============
+  if (t < 3.4) {
+    blocky.blink(0.5); blocky.look(0, 0);
+    if (!talk(blocky, t, 0.4, 2.9, 'flat')) blocky.setMouth('flat', 0);
+    blocky.brows.forEach(bw => { bw.rotation.z = bw.userData.side * 0.28; bw.position.y = 0.19; });
+    const p = ease(seg(t, 0, 3.4));
+    cam(LANE_B + lerp(0.35, 0.1, p), 1.66, lerp(-3.9, -3.1, p), LANE_B, 1.6, 0.25, 40);
+  }
+  // =============== 3.4–7.4  title: the street ===============
+  else if (t < 7.4) {
+    mini.root.visible = true; mini.root.position.set(0, 0, -4.5); mini.armL.rotation.x = mini.armR.rotation.x = -0.3;
+    const p = ease(seg(t, 3.4, 7.4));
+    cam(lerp(1.5, 0.4, p), lerp(7.5, 4.2, p), lerp(13, 9, p), 0, 0.9, -8, 62);
+    showTitle('UN CAFÉ A LA VEZ', t, 3.6, 7.3, 0.0);
+  }
+  // =============== 7.4–11.9  the challenge ===============
+  else if (t < 11.9) {
+    if (!c3Talk(t, 7.6, 11.4)) c3Face('smug');
+    const p = ease(seg(t, 7.4, 11.9));
+    cam(LANE_C + lerp(0.9, 0.6, p), 1.35, lerp(-3.9, -3.4, p), LANE_C - 0.15, 1.1, 0.1, 40);
+  }
+  // =============== 11.9–13.8  "Trato." ===============
+  else if (t < 13.8) {
+    const turn = ease(seg(t, 11.9, 12.2)) * (1 - ease(seg(t, 13.0, 13.4)));
+    blocky.head.rotation.y = -0.45 * turn; blocky.look(-0.8 * turn, 0);
+    blocky.brows.forEach(bw => { bw.rotation.z = bw.userData.side * 0.2; });
+    if (!talk(blocky, t, 12.3, 12.75, 'smile', 0.05)) blocky.setMouth('smile', 0.15);
+    const p = ease(seg(t, 11.9, 13.8));
+    cam(LANE_B - lerp(0.5, 0.3, p), 1.62, lerp(-3.4, -3.1, p), LANE_B + 0.1, 1.58, 0.25, 40);
+  }
+  // =============== 13.8–17.25  Mini starts the race ===============
+  else if (t < 17.25) {
+    mini.root.visible = true; mini.root.position.set(0, 0, -4.2);
+    const up = ease(seg(t, 13.9, 14.3)), drop = ease(seg(t, 16.95, 17.1));
+    const wave = Math.sin(t * 6) * 0.15 * up * (1 - drop);
+    mini.armL.rotation.x = lerp(-0.3, -2.9, up) + wave + drop * 2.2; mini.armR.rotation.x = lerp(-0.3, -2.9, up) - wave + drop * 2.2;
+    mini.armL.rotation.z = 0.25; mini.armR.rotation.z = -0.25;
+    mini.body.position.y = drop * Math.sin(seg(t, 16.95, 17.25) * Math.PI) * 0.3;
+    if (!talk(mini, t, 14.0, 16.5, 'o', 0.2)) mini.setMouth(t > 16.95 ? 'o' : 'smile', 0.6);
+    talk(mini, t, 17.0, 17.25, 'o', 0.6);
+    mini.surprise(drop);
+    // engines revving: exhaust flutter
+    kB.flames.forEach(f => { f.visible = Math.sin(t * 23) > 0.3; f.scale.setScalar(0.4); });
+    kC.flames.forEach(f => { f.visible = Math.sin(t * 19 + 1) > 0.3; f.scale.setScalar(0.4); });
+    const p = ease(seg(t, 13.8, 17.25));
+    cam(0, lerp(0.85, 0.8, p), lerp(2.2, 1.2, p), 0, 1.05, -4.2, 44);
+  }
+  // =============== 17.25–18.4  launch (rear, low) ===============
+  else if (t < 18.4) {
+    shakeAmt = 0.04;
+    for (const [k, x, list, z0] of [[kB, LANE_B, smoke.slice(0, 18)], [kC, LANE_C, smoke.slice(18)]]) {
+      emit(list, t, 16.95, 18.4, tb => V(x, 0.2, (k === kB ? zB(rt(tb)) : zC(rt(tb))) + 0.8), { life: 1.4, rise: 0.5, grow: 2.2, drift: V(0, 0, 1.2), spread: 1.1, opacity: 0.5 });
+    }
+    kB.flames.forEach(f => { f.visible = true; f.scale.setScalar(0.8 + Math.sin(t * 50) * 0.2); });
+    kC.flames.forEach(f => { f.visible = true; f.scale.setScalar(0.8 + Math.sin(t * 45) * 0.2); });
+    cam(0.2, 0.55, 3.4, 0, 0.7, -8, 44);
+  }
+  // =============== 18.4–20.6  side tracking on Blocky ===============
+  else if (t < 20.6) {
+    blocky.surprise(0.3); blocky.setMouth('smile', 0.5);
+    blocky.body.rotation.x = -0.08;
+    const zz = b;
+    cam(LANE_B - 2.9, 0.95, zz - 0.9, LANE_B, 1.0, zz - 0.2, 44);
+  }
+  // =============== 20.6–22.4  gauge close-up ===============
+  else if (t < 22.4) {
+    cam(LANE_B - 2.1, 0.5, b - 2.5, LANE_B - 0.5, 0.4, b - 0.5, 46);
+  }
+  // =============== 22.4–24.4  head-on, side by side ===============
+  else if (t < 24.4) {
+    blocky.setMouth('smile', 0.4); blocky.brows.forEach(bw => { bw.rotation.z = bw.userData.side * 0.25; });
+    const zm = (b + c) / 2;
+    cam(0, 1.25, zm - 5.2, 0, 0.95, zm, 52);
+  }
+  // =============== 24.4–27.2  C3000 TURBO pulls away ===============
+  else if (t < 27.2) {
+    if (!c3Talk(t, 24.6, 26.4, 'turbo', 'turbo')) c3Face('turbo');
+    kC.flames.forEach(f => { f.visible = t > 24.8; f.scale.set(1.3, 1.3 + Math.sin(t * 50) * 0.3, 1.3); });
+    kC.flameLight.intensity = t > 24.8 ? 5 : 0;
+    shakeAmt = 0.015;
+    cam(LANE_C + 1.7, 1.2, c - 3.2, LANE_C - 0.1, 1.0, c, 42);
+  }
+  // =============== 27.2–28.8  Blocky falls behind ===============
+  else if (t < 28.8) {
+    blocky.sweat.visible = true; blocky.setMouth('wavy'); blocky.surprise(1); blocky.look(0.3, 0.2);
+    blocky.sweat.position.y = 0.66 - seg(t, 27.4, 28.6) * 0.25;
+    cam(LANE_B + 0.2, 1.64, b + 0.25 - 3.4, LANE_B, 1.6, b + 0.25, 40);
+  }
+  // =============== 28.8–30.0  the button ===============
+  else if (t < 30.0) {
+    blocky.look(0.4, -0.8);
+    kB.button.material.emissiveIntensity = 0.6 + 1.6 * (0.5 + 0.5 * Math.sin(t * 9));
+    cam(LANE_B + 1.25, 1.2, b - 1.75, LANE_B + 0.38, 0.75, b - 0.66, 42);
+  }
+  // =============== 30.0–31.4  "Hora del espresso." ===============
+  else if (t < 31.4) {
+    blocky.blink(0.3); blocky.brows.forEach(bw => { bw.rotation.z = bw.userData.side * 0.3; bw.position.y = 0.19; });
+    if (!talk(blocky, t, 30.0, 31.15, 'smile', 0.05)) blocky.setMouth('smile', 0.25);
+    const p = ease(seg(t, 30, 31.4));
+    cam(LANE_B - 0.15, 1.62, b + 0.25 - lerp(3.3, 2.9, p), LANE_B, 1.6, b + 0.25, 40);
+  }
+  // =============== 31.4–32.4  press! ===============
+  else if (t < 32.4) {
+    const flip = ease(seg(t, 31.4, 31.6)), press = pulse(t, 31.8, 32.1);
+    kB.cover.rotation.x = -1.9 * flip; kB.cover.position.set(0.4, 0.77 + 0.06 * flip, -0.66 - 0.08 * flip);
+    { const a = ease(seg(t, 31.5, 31.8)) * (1 - ease(seg(t, 32.15, 32.4))); blocky.armR.rotation.x = -1.05 + 0.45 * a; blocky.armR.rotation.z = -0.25 - 0.45 * a; }
+    kB.button.position.y = 0.72 - 0.03 * press;
+    kB.button.material.emissiveIntensity = t > 31.9 ? 4 : 1.2;
+    grain.uniforms.flash.value = 0.25 * pulse(t, 31.9, 32.15);
+    cam(LANE_B + 1.25, 1.2, b - 1.75, LANE_B + 0.38, 0.75, b - 0.66, 42);
+  }
+  // =============== 32.4–35.0  ESPRESSO boost (rear) ===============
+  else if (t < 35.0) {
+    shakeAmt = 0.05;
+    kB.flames.forEach(f => { f.visible = true; f.scale.set(2.2, 2.6 + Math.sin(t * 55) * 0.5, 2.2); });
+    kB.flameLight.intensity = 9;
+    emit(steam, t, 32.2, 35.0, tb => V(LANE_B, 1.3, zB(rt(tb)) + 0.8), { life: 0.9, rise: 1.2, grow: 1.4, drift: V(0, 0, 3.5), spread: 0.4, opacity: 0.6 });
+    const refZ = -(base(rt(t)) + gB(32.4));
+    cam(LANE_B + 0.7, 0.95, refZ + 3.6, LANE_B, 0.8, refZ - 2, 44);
+  }
+  // =============== 35.0–36.6  the overtake (side) ===============
+  else if (t < 36.6) {
+    kB.flames.forEach(f => { f.visible = true; f.scale.set(1.8, 2.2 + Math.sin(t * 55) * 0.4, 1.8); });
+    kB.flameLight.intensity = 7;
+    blocky.setMouth('smile', 0.7); blocky.brows.forEach(bw => { bw.rotation.z = bw.userData.side * 0.25; });
+    c3Face('shock');
+    const refZ = -(base(rt(t)) + 4.9);
+    cam(-2.2, 3.0, refZ + 5.5, 0, 0.8, refZ - 1.5, 50);
+  }
+  // =============== 36.6–39.6  photo finish (slow motion, top-down) ===============
+  else if (t < 39.6) {
+    kB.flames.forEach(f => { f.visible = true; f.scale.set(1.6, 2.0, 1.6); });
+    c3Face('shock'); blocky.setMouth('smile', 0.8);
+    const flash = t > T_CROSS ? Math.max(0, 1 - (t - T_CROSS) / 0.35) : 0;
+    grain.uniforms.flash.value = 0.85 * flash;
+    cam(0, 7.2, ZF + 0.02, 0, 0, ZF, 52, V(-1, 0, 0));
+  }
+  // =============== 39.6–41.4  the crowd goes wild ===============
+  else if (t < 41.4) {
+    blocky.setMouth('smile', 0.8); blocky.armL.rotation.x = -2.8; blocky.armL.rotation.z = 0.3;
+    confet.forEach((m, i) => { const [x, y, z, ph, sp] = m.userData.p; const fall = (t - 39.4) * sp; m.visible = true;
+      m.position.set(x * 7, 6 - ((y * 6 + fall) % 6), ZS + 3 + z * 8); m.rotation.set(t * 4 + ph, t * 3 + ph, 0); });
+    hoodCup.rotation.z = 1.45; hoodCup.position.set(0.05, 0.72, -0.72); hoodCup.userData.coffee.visible = false; spill.visible = true;
+    c3Face('angry');
+    cam(0.3, 1.7, ZS - 6.5, 0, 1.4, ZS + 3, 60);
+  }
+  // =============== 41.4–44.2  "¿Y… mi café?" ===============
+  else if (t < 44.2) {
+    gris.root.visible = true; gris.root.position.set(LANE_B - 1.55, 0, ZS - 0.2); gris.root.rotation.y = Math.PI / 2 - 0.35;
+    gris.armR.rotation.x = -0.9; gris.armL.rotation.x = -0.6; gris.armL.rotation.z = 0.4;
+    if (!talk(gris, t, 41.6, 43.3, 'flat')) gris.setMouth('flat', 0);
+    hoodCup.rotation.z = 1.45; hoodCup.position.set(0.05, 0.72, -0.72); hoodCup.userData.coffee.visible = false; spill.visible = true;
+    blocky.head.rotation.y = 0.55 * ease(seg(t, 42.4, 42.8)); blocky.look(0.9, -0.2); blocky.setMouth('o', 0.2);
+    cam(LANE_B - 0.75, 1.75, ZS - 5.6, LANE_B - 0.8, 1.5, ZS - 0.1, 60);
+  }
+  // =============== 44.2–46.3  the spilled cup ===============
+  else if (t < 46.3) {
+    hoodCup.rotation.z = 1.45; hoodCup.position.set(0.05, 0.72, -0.72); hoodCup.userData.coffee.visible = false; spill.visible = true;
+    drips.forEach((d, i) => { const ph = ((t - 44.2) * 1.3 + i / drips.length) % 1; d.visible = true; d.position.set(LANE_B + 0.3, 0.68 - ph * 0.66, ZS - 0.85 - (i % 2) * 0.1); });
+    blocky.sweat.visible = true; blocky.setMouth('wavy'); blocky.look(0, -0.9); blocky.surprise(0.6);
+    blocky.head.rotation.x = 0.15;
+    const p = ease(seg(t, 44.2, 46.3));
+    cam(LANE_B + 1.1, lerp(1.05, 1.15, p), ZS - 2.6, LANE_B + 0.05, 0.95, ZS - 0.6, 42);
+  }
+  // =============== 46.3–50.5  "Yo vivo mi vida… un café a la vez." ===============
+  else if (t < 50.5) {
+    hoodCup.rotation.z = 1.45; hoodCup.position.set(0.05, 0.72, -0.72); hoodCup.userData.coffee.visible = false; spill.visible = true;
+    blocky.blink(0.25); blocky.look(0.15, 0);
+    blocky.brows.forEach(bw => { bw.rotation.z = bw.userData.side * 0.2; });
+    if (!talk(blocky, t, 46.6, 49.8, 'smile', 0.05)) blocky.setMouth('smile', 0.3);
+    blocky.armR.rotation.x = -1.6 + 0.2 * ease(seg(t, 46.4, 46.9)); blocky.armR.rotation.z = -0.4;
+    emit(steam, t, 46.0, 50.5, () => V(LANE_B, 1.45, ZS + 0.78), { life: 1.8, rise: 0.7, grow: 0.9, drift: V(0.1, 0, 0.15), spread: 0.15, opacity: 0.35 });
+    const p = ease(seg(t, 46.3, 50.5));
+    const ang = lerp(-0.35, 0.2, p);
+    cam(LANE_B + Math.sin(ang) * 3.4, 1.0, ZS + 0.25 - Math.cos(ang) * 3.4, LANE_B, 1.55, ZS + 0.25, 44);
+  }
+  // =============== 50.5–53.3  "…¿Revancha?" ===============
+  else if (t < 53.3) {
+    hoodCup.rotation.z = 1.45; hoodCup.position.set(0.05, 0.72, -0.72); hoodCup.userData.coffee.visible = false; spill.visible = true;
+    if (!c3Talk(t, 51.6, 52.65, 'angry', 'angry')) c3Face(t < 51.6 ? 'angry' : 'smug');
+    if (inWin(t, 51.6, 52.65)) c3000.userData.screen.scale.y = 1 + Math.abs(Math.sin(t * 20)) * 0.06;
+    else c3000.userData.screen.scale.y = 1;
+    cam(LANE_C + 0.7, 1.3, c - 3.4, LANE_C - 0.1, 1.08, c, 40);
+  }
+  // =============== 53.3–57  smirk + CONTINUARÁ… ===============
+  else {
+    hoodCup.rotation.z = 1.45; hoodCup.position.set(0.05, 0.72, -0.72); hoodCup.userData.coffee.visible = false; spill.visible = true;
+    c3000.userData.screen.scale.y = 1; c3Face('smug');
+    blocky.head.rotation.y = -0.5 * ease(seg(t, 53.4, 53.8)); blocky.look(-0.8, 0); blocky.setMouth('smile', 0.4);
+    blocky.brows.forEach(bw => { bw.rotation.z = bw.userData.side * 0.25; });
+    kB.flames.forEach(f => { f.visible = t > 54.2 && Math.sin(t * 23) > 0; f.scale.setScalar(0.6); });
+    kC.flames.forEach(f => { f.visible = t > 54.4 && Math.sin(t * 19) > 0; f.scale.setScalar(0.6); });
+    const p = ease(seg(t, 53.3, 57));
+    cam(0, lerp(1.4, 3.6, p), ZS - lerp(5.5, 9, p), 0, 1.0, ZS, 52);
+    showTitle('CONTINUARÁ…', t, 54.3, 57.2);
+  }
+  after();
+}
+
+window.renderAt = (t) => {
+  update(t); updateHud(t); grain.uniforms.time.value = t;
+  renderer.autoClear = true; composer.render();
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(hud, hudCam); renderer.autoClear = true;
+};
+window.DURATION = DURATION;
+window.ready = true;
+</script>
+</body>
+</html>
