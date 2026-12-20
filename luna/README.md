@@ -16,8 +16,32 @@ Abre la página en dos pestañas para ver a dos astronautas a la vez.
 
 Controles: **WASD** o flechas para moverte, **V** para cambiar entre primera y tercera persona, **Mayús** para correr, **espacio**
 para saltar (con gravedad lunar), **arrastrar** para girar la cámara, **rueda**
-para alejarte, **E** para encender o apagar la limpieza, **T** para la tienda.
+para alejarte, **E** para encender o apagar la limpieza, **T** para la tienda,
+**G** para el menú de gestos (o **1** a **7** directamente) y **O** para la vista orbital.
 En el móvil aparece un joystick.
+
+## Qué hay en la Luna
+
+- **Basura en 3D**: latas, pernos, bolsas, tubos, paneles solares rotos, piezas de
+  cohete y satélites. Cada sector de 64 × 64 m tiene su basura, siempre la misma,
+  generada por fórmula (no se guarda en ningún sitio). Al limpiar su celda, el
+  objeto sale volando hacia quien lo recogió y da créditos según su valor
+  (de 10 por un perno a 600 por un satélite).
+- **Sitios históricos** en sus coordenadas reales: Apolo 11, 12, 14, 15, 16 y 17,
+  Lunojod 1, Chang'e 3, Chang'e 4 (cara oculta) y Chandrayaan-3 (cerca del polo
+  sur). Cada uno tiene su modelo (módulo de descenso, bandera, vehículo lunar,
+  experimentos, huellas, rovers), reflectores para verlo aunque sea de noche y una
+  ficha con su historia. Dentro de 75 m no se limpia: es zona protegida, como
+  recomienda la NASA. La primera visita a cada sitio da 1.000 créditos.
+- **Lluvias de meteoritos**: cada 4 a 7 minutos empieza una cerca de algún
+  jugador. Una columna de luz marca la zona; dentro, limpiar vale el doble. Los
+  meteoritos caen con estela, ensucian otra vez el suelo donde impactan y dejan
+  fragmentos brillantes que valen de 80 a 200 créditos.
+- **Vista orbital**: la Luna entera desde el espacio, con cuadros de 1° que se
+  iluminan donde alguien ha limpiado, los astronautas conectados, los sitios
+  históricos (se puede viajar tocándolos) y la lluvia de meteoritos activa.
+- **Gestos y bailes**: saludar, aplaudir, señalar, baile robot, paso lunar, giro
+  con escoba y sentarse. Los demás jugadores los ven.
 
 Si la página se abre sin servidor (por ejemplo, como archivo estático), juega
 sola en "modo sin conexión" con la misma lógica y guarda en el navegador.
@@ -41,9 +65,16 @@ sola en "modo sin conexión" con la misma lógica y guarda en el navegador.
 | Archivo | Qué hace |
 | --- | --- |
 | `shared/moon.js` | Matemática de la Luna: celdas, sectores, relieve, lugares |
-| `shared/game-core.js` | Reglas del juego: herramientas, créditos, compras, anti-trampas |
+| `shared/world.js` | Sitios históricos, basura, zonas protegidas, gestos |
+| `shared/game-core.js` | Reglas del juego: herramientas, créditos, compras, meteoritos, anti-trampas |
 | `server.js` | Servidor: página, WebSocket, guardado en `data/world.json`, Stripe |
 | `public/js/main.js` | Render 3D (Three.js), controles, interfaz |
+| `public/js/astronaut.js` | Astronauta articulado, herramientas, animaciones y gestos |
+| `public/js/viewmodel.js` | Manos y herramienta en primera persona |
+| `public/js/debris.js` | Basura en 3D (instancias) y su animación al recogerla |
+| `public/js/sites.js` | Modelos de los sitios históricos |
+| `public/js/meteors.js` | Meteoritos, impactos y fragmentos |
+| `public/js/orbit.js` | Vista orbital |
 | `public/js/terrain-build.js` | Construye la malla del terreno (en un Web Worker) |
 | `public/js/net.js` | Conexión al servidor o modo sin conexión |
 

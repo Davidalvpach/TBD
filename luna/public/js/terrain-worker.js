@@ -6,7 +6,7 @@ onmessage = (e) => {
     const r = buildTerrain(d.origin);
     postMessage({ type: 'terrain', id: d.id, origin: d.origin, ...r }, [r.pos.buffer, r.nrm.buffer, r.alb.buffer]);
   } else if (d.type === 'map') {
-    const m = buildMap();
-    postMessage({ type: 'map', ...m }, [m.px.buffer]);
+    const m = buildMap(d.W, d.H, d.minScale);
+    postMessage({ type: 'map', big: !!d.big, ...m }, [m.px.buffer]);
   }
 };

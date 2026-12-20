@@ -38,16 +38,45 @@
 </section>
 
 <nav id="bar">
-  <button id="bclean" class="on" title="Tecla E">Limpiar: sí</button>
+  <button id="bclean" class="on" title="Tecla E">Limpiar<span class="long">: sí</span></button>
   <button id="bshop" title="Tecla T">Tienda</button>
-  <button id="bview" title="Tecla V">Vista: 3.ª persona</button>
-  <span id="hint">WASD para moverte · arrastra para girar la cámara · rueda para alejarte · V para primera persona</span>
+  <button id="bview" title="Tecla V">Vista<span class="long">: 3.ª persona</span></button>
+  <button id="bemote" title="Tecla G · números 1 a 7">Gestos</button>
+  <button id="borbit" title="Tecla O">Órbita</button>
+  <span id="hint">WASD para moverte · arrastra para girar la cámara · rueda para alejarte · V primera persona · G gestos · O órbita</span>
 </nav>
+
+<div id="emotes" class="panel" hidden></div>
+
+<section id="siteinfo" class="panel" hidden>
+  <p class="kicker">Sitio histórico · zona protegida</p>
+  <h3 id="sitename"></h3>
+  <p id="sitefact"></p>
+  <p class="muted small">Dentro del círculo dorado no se limpia: así se conserva lo que dejaron las misiones.</p>
+</section>
+
+<section id="eventhud" class="panel" hidden>
+  <p class="kicker">Lluvia de meteoritos</p>
+  <p id="evdist" class="evbig"></p>
+  <p id="evinfo" class="small"></p>
+  <button id="evgo">Ir allí</button>
+</section>
+
+<div id="orbitui" hidden>
+  <div id="orbitlabels"></div>
+  <section class="panel otop">
+    <h2>Vista orbital</h2>
+    <p class="small">Arrastra para girar la Luna · rueda para acercarte · toca un sitio para viajar</p>
+    <p class="legend"><i class="lg-clean"></i>Cuadros de 1° con algo limpio: <b id="obins">0</b> de 64.800 <i class="lg-me"></i>Tú <i class="lg-pl"></i>Astronautas <i class="lg-site"></i>Sitios históricos</p>
+  </section>
+  <button id="oback" class="primary">Volver a la superficie</button>
+</div>
 
 <div id="joy" aria-hidden="true"><div id="knob"></div></div>
 <button id="bjump" aria-label="Saltar">⤒</button>
 
 <div id="toasts"></div>
+<div id="fade"></div>
 
 <div id="start" class="modal open">
   <form id="startform" class="card">

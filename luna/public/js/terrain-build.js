@@ -77,14 +77,14 @@ export function buildTerrain(o) {
 }
 
 // Mapa de toda la Luna (proyección equirectangular) para el minimapa
-export function buildMap(W = 256, H = 128) {
+export function buildMap(W = 256, H = 128, minScale = 5000) {
   const hs = new Float32Array(W * H);
   const ms = new Float32Array(W * H);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const lat = 90 - ((y + 0.5) / H) * 180, lon = ((x + 0.5) / W) * 360 - 180;
       const d = latLonToDir(lat, lon);
-      hs[y * W + x] = terrainHeight(d[0], d[1], d[2], 5000);
+      hs[y * W + x] = terrainHeight(d[0], d[1], d[2], minScale);
       ms[y * W + x] = mariaMask(d[0], d[1], d[2]);
     }
   const px = new Uint8ClampedArray(W * H * 4);
@@ -93,7 +93,7 @@ export function buildMap(W = 256, H = 128) {
       const i = y * W + x;
       const dx = hs[y * W + ((x + 1) % W)] - hs[i];
       const dy = hs[Math.min(H - 1, y + 1) * W + x] - hs[i];
-      const shade = Math.max(-0.25, Math.min(0.25, (dx - dy) / 1500));
+      const shade = Math.max(-0.25, Math.min(0.25, (dx - dy) / (1500 * (W / 256))));
       const g = Math.max(0, Math.min(1, 0.62 - 0.3 * ms[i] + shade)) * 255;
       px[i * 4] = g; px[i * 4 + 1] = g * 0.98; px[i * 4 + 2] = g * 0.95; px[i * 4 + 3] = 255;
     }

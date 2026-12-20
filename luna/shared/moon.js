@@ -90,6 +90,15 @@ export function setCell(sectors, f, i, j) {
   s[b >> 3] |= m;
   return true;
 }
+export function clearCell(sectors, f, i, j) {
+  const s = sectors.get(cellSectorKey(f, i, j));
+  if (!s) return false;
+  const b = cellBit(i, j);
+  const m = 1 << (b & 7);
+  if (!(s[b >> 3] & m)) return false;
+  s[b >> 3] &= ~m;
+  return true;
+}
 export function getCell(sectors, f, i, j) {
   const s = sectors.get(cellSectorKey(f, i, j));
   if (!s) return false;
@@ -156,8 +165,8 @@ export function dirToLatLon(d) {
 // ---------- Limpiar ----------
 // Recorre las celdas de un disco de radio r (m) alrededor de dir.
 // Muestrea el plano tangente cada 0,5 m, así funciona igual en los bordes de las caras.
-export function cleanDisc(u, r, cb) {
-  const fr = frame(u);
+// skip: círculos [este, norte, radio²] (en metros, en ese plano) que no se tocan.
+export function cleanDisc(u, r, cb, skip = null, fr = frame(u)) {
   const step = 0.5;
   const n = Math.ceil(r / step);
   const r2 = r * r;
@@ -167,6 +176,7 @@ export function cleanDisc(u, r, cb) {
     for (let ib = -n; ib <= n; ib++) {
       const b = ib * step;
       if (a * a + b * b > r2) continue;
+      if (skip && skip.some(([sa, sb, sr2]) => (a - sa) * (a - sa) + (b - sb) * (b - sb) < sr2)) continue;
       const c = dirToCell(
         cx + fr.e[0] * a + fr.n[0] * b,
         cy + fr.e[1] * a + fr.n[1] * b,

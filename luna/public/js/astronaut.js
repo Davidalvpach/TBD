@@ -348,8 +348,10 @@ export function setAvatarTool(av, id) {
 const damp = (cur, target, k) => cur + (target - cur) * k;
 
 // speed: m/s sobre el suelo · air: metros en el aire · cleaning: herramienta encendida
-export function animateAvatar(av, speed, air, cleaning, dt, t) {
+export function animateAvatar(av, speed, air, cleaning, dt, t, emote = '') {
   const u = av.userData;
+  if (emote !== u.emote) { u.emote = emote; u.emoteT = 0; }
+  u.emoteT = (u.emoteT || 0) + dt;
   const k = Math.min(1, dt * 10);
   u.speed = damp(u.speed, speed, Math.min(1, dt * 6));
   const s = u.speed;
@@ -383,7 +385,9 @@ export function animateAvatar(av, speed, air, cleaning, dt, t) {
 
   // brazo derecho según la herramienta
   const tool = u.tool;
-  if (!u.seat && !flying) {
+  let hipsRotY = 0, hipsZ = 0, headY = 0, torsoZ = 0;
+  const em = !u.seat && !flying && walk < 0.3 ? emote : '';
+  if (!u.seat && !flying && !em) {
     if (tool === 'escoba' || tool === 'aspiradora') {
       // barrer: brazo adelante, la escoba va de lado a lado
       const sweep = cleaning ? Math.sin(t * (tool === 'escoba' ? 5 : 3)) : 0;
@@ -399,6 +403,55 @@ export function animateAvatar(av, speed, air, cleaning, dt, t) {
     }
   }
 
+  // gestos y bailes
+  if (em) {
+    const e = u.emoteT;
+    if (u.inHand) u.inHand.rotation.set(0.3, 0, 0);
+    if (em === 'saludar') {
+      rArm = -0.3; rArmZ = -2.55 + Math.sin(e * 9) * 0.35; rElb = -0.35;
+      lArm = 0; lArmZ = 0.12; headY = -0.25;
+    } else if (em === 'aplaudir') {
+      const c = (Math.sin(e * 13) + 1) * 0.5;
+      lArm = rArm = -1.25; lElb = rElb = -0.55;
+      lArmZ = -0.15 - c * 0.35; rArmZ = 0.15 + c * 0.35;
+      hipY = 0.95 + Math.abs(Math.sin(e * 6.5)) * 0.03;
+    } else if (em === 'senalar') {
+      rArm = -1.75; rArmZ = 0.1; rElb = 0; lArm = 0.1; lArmZ = 0.7; lElb = -1.3; headY = 0.1;
+      torsoX = -0.08;
+    } else if (em === 'robot') {
+      const b = Math.floor(e * 2.4);
+      const st = b % 4;
+      lArm = st === 0 || st === 3 ? -1.57 : 0; rArm = st === 1 || st === 2 ? -1.57 : 0;
+      lElb = st % 2 ? -1.57 : 0; rElb = st % 2 ? 0 : -1.57;
+      lArmZ = 0.1; rArmZ = -0.1;
+      headY = [0.5, 0, -0.5, 0][st]; hipsRotY = [0, 0.4, 0, -0.4][st];
+      hipY = 0.95 - (b % 2) * 0.06; lKnee = rKnee = (b % 2) * 0.15;
+    } else if (em === 'moonwalk') {
+      const q = e * 3.2, a = Math.sin(q), c = Math.cos(q);
+      lHip = a * 0.3; rHip = -a * 0.3;
+      lKnee = Math.max(0, a) * 0.8; rKnee = Math.max(0, -a) * 0.8;
+      hipsZ = ((e * 0.5) % 1) * -0.6 + 0.3; // se desliza hacia atrás en bucle
+      lArm = a * 0.4; rArm = -a * 0.4; lArmZ = 0.2; rArmZ = -0.2;
+      hipY = 0.93 + Math.abs(c) * 0.03; torsoX = 0.1; headY = Math.sin(q * 0.5) * 0.2;
+    } else if (em === 'giro') {
+      const k2 = Math.min(1, e / 3);
+      hipsRotY = (k2 * k2 * (3 - 2 * k2)) * Math.PI * 4;
+      rArm = -1.3; rElb = -0.2; rArmZ = -0.4; lArm = 0; lArmZ = 1.3; lElb = 0;
+      hipY = 0.95 + Math.sin(k2 * Math.PI) * 0.15;
+      lHip = -0.3; lKnee = 0.6;
+      if (u.inHand) u.inHand.rotation.set(1.4, 0, 0);
+    } else if (em === 'sentarse') {
+      hipY = 0.24; lHip = rHip = -1.45; lKnee = 0.25; rKnee = 0.6;
+      lArm = rArm = 0.55; lElb = rElb = 0; lArmZ = 0.3; rArmZ = -0.3; torsoX = -0.2;
+      headY = Math.sin(t * 0.3) * 0.4;
+    }
+    lean = 0;
+  }
+  const ry = Math.atan2(Math.sin(u.hips.rotation.y), Math.cos(u.hips.rotation.y));
+  u.hips.rotation.y = em === 'giro' || em === 'robot' ? hipsRotY : damp(ry, 0, k);
+  u.hips.position.z = em === 'moonwalk' ? hipsZ : damp(u.hips.position.z, 0, k);
+  u.head.rotation.y = damp(u.head.rotation.y, headY, k);
+  u.torso.rotation.z = damp(u.torso.rotation.z, torsoZ, k);
   u.hips.position.y = damp(u.hips.position.y, hipY, k);
   u.torso.rotation.x = damp(u.torso.rotation.x, lean + torsoX, k);
   u.torso.rotation.y = Math.sin(ph) * 0.08 * walk;
