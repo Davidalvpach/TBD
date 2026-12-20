@@ -1,0 +1,24 @@
+{
+  "name": "tbd",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Davidalvpach/TBD.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/Davidalvpach/TBD/issues"
+  },
+  "homepage": "https://github.com/Davidalvpach/TBD#readme",
+  "dependencies": {
+    "opentype.js": "^2.0.2",
+    "three": "^0.187.0"
+  }
+}
