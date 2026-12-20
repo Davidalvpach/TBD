@@ -287,12 +287,11 @@ function shot1(ctx, t) {
 // 2. the offer: a golden envelope, a million, then the empty mall behind it
 function envelope(ctx, x, y, s, open, card, t) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  const w = 600, h = 390;
+  const w = 600, h = 390, fy = Math.cos(open * Math.PI);
   // back
   rrect(ctx, -w / 2, -h / 2, w, h, 18); ctx.fillStyle = '#d99a1e'; ctx.fill(); ink(ctx, 9); ctx.stroke();
   if (open > 0.5) {
   // flap: folds up (scaleY from 1 to -1)
-  const fy = Math.cos(open * Math.PI);
   ctx.save(); ctx.translate(0, -h / 2 + 6); ctx.scale(1, fy); ctx.beginPath(); ctx.moveTo(-w / 2, 0); ctx.lineTo(0, 230); ctx.lineTo(w / 2, 0); ctx.closePath(); ctx.fillStyle = fy > 0 ? '#ffc53d' : '#e8a020'; ctx.fill(); ink(ctx, 9 / Math.max(0.3, Math.abs(fy))); ctx.stroke(); ctx.restore();
   }
   // card rising out
@@ -305,7 +304,6 @@ function envelope(ctx, x, y, s, open, card, t) {
   const gg = ctx.createLinearGradient(0, -h / 2, 0, h / 2); gg.addColorStop(0, '#ffd35a'); gg.addColorStop(1, '#f0a81e'); ctx.fillStyle = gg; ctx.fill(); ink(ctx, 9); ctx.stroke();
   if (open <= 0.5) {
   // flap: folds up (scaleY from 1 to -1)
-  const fy = Math.cos(open * Math.PI);
   ctx.save(); ctx.translate(0, -h / 2 + 6); ctx.scale(1, fy); ctx.beginPath(); ctx.moveTo(-w / 2, 0); ctx.lineTo(0, 230); ctx.lineTo(w / 2, 0); ctx.closePath(); ctx.fillStyle = fy > 0 ? '#ffc53d' : '#e8a020'; ctx.fill(); ink(ctx, 9 / Math.max(0.3, Math.abs(fy))); ctx.stroke(); ctx.restore();
   }
   // wax seal
