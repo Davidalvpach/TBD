@@ -3,15 +3,14 @@
 // y salen volando hacia quien los recoge.
 import * as THREE from 'three';
 import { cellToDir, terrainHeight } from '../shared/moon.js';
-import { sectorDebris, DEBRIS } from '../shared/world.js';
+import { matte as L, metal as P } from './mats.js';
+import { sectorDebris, DEBRIS, DEBRIS_BY_ID } from '../shared/world.js';
 
 const CAP = 3000;
-const L = (color, o = {}) => new THREE.MeshLambertMaterial({ color, ...o });
-const P = (color, o = {}) => new THREE.MeshPhongMaterial({ color, specular: 0xffffff, shininess: 60, ...o });
 const M = {
   red: L(0xc8202a), silver: P(0xc9ced6), white: L(0xe8e6df), grey: L(0x8a8f96), dark: L(0x2b2f36),
-  orange: L(0xff7a1a, { emissive: 0x2a1000 }), solar: P(0x1d3a78, { specular: 0x88aaff, shininess: 90 }),
-  gold: P(0xc9a23a, { specular: 0xffe3a0 }), green: L(0x2f8f4e),
+  orange: L(0xff7a1a, { emissive: 0x2a1000 }), solar: P(0x1d3a78, { roughness: 0.18, metalness: 0.6 }),
+  gold: P(0xc9a23a, { metalness: 1 }), green: L(0x2f8f4e),
 };
 
 // Une varias geometrías en una (sin dependencias externas)
@@ -75,6 +74,7 @@ export function createDebris({ scene, sectors, toLocal, toLocalVec, worldAt }) {
       const im = new THREE.InstancedMesh(g, m, CAP);
       im.count = 0;
       im.frustumCulled = false;
+      im.castShadow = im.receiveShadow = true;
       scene.add(im);
       return im;
     });
@@ -153,7 +153,16 @@ export function createDebris({ scene, sectors, toLocal, toLocalVec, worldAt }) {
     }
   }
 
+  // Objetos valiosos a menos de max metros de un punto local
+  function valuable(p, max, min) {
+    const out = [];
+    for (const s of shown.values()) {
+      const v = DEBRIS_BY_ID[s.type].value;
+      if (v >= min && s.local.distanceTo(p) < max) out.push({ p: s.local, v, type: s.type });
+    }
+    return out;
+  }
   const count = () => shown.size;
-  return { rebuild, collect, update, count };
+  return { rebuild, collect, update, count, valuable };
 }
 

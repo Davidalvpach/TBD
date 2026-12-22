@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Limpia la Luna</title>
-<meta name="claude:search" content="Juego multijugador en el navegador donde astronautas limpian la Luna a escala real, de 38 millones de km². Caminas en 3D sobre cráteres, limpias el regolito con escoba, aspiradora, barredora, dron o láser orbital, ganas créditos y compras herramientas. Fondo negro con estrellas, la Tierra en el cielo y un contador global del porcentaje de Luna limpia.">
+<meta name="claude:search" content="Juego multijugador en el navegador donde astronautas limpian la Luna a escala real, de 38 millones de km². Recoges basura espacial en 3D con combos, cumples contratos, subes de rango, vuelas con propulsor, usas un escáner y compras herramientas, mejoras y trajes. Sitios Apolo, lluvias de meteoritos, gestos y vista orbital. Suelo gris con cráteres, huellas y sombras largas, cielo negro con Vía Láctea y la Tierra.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap">
 <link rel="stylesheet" href="./style.css">
@@ -23,27 +23,40 @@
   <p id="online"><span id="dot"></span><span id="netmode">Conectando…</span></p>
 </section>
 
+<section id="contracts" class="panel">
+  <h2>Contratos</h2>
+  <ul id="clist"></ul>
+</section>
+
+<div id="compass" aria-hidden="true"></div>
+<div id="combo" aria-hidden="true"><b id="cmult">×1</b><span id="ccount"></span><i><i id="cbar"></i></i></div>
+<div id="banners" role="status"></div>
+
 <section id="me" class="panel">
   <p class="credits"><span id="credits">0</span> <small>créditos</small></p>
+  <p id="rankname">Recluta</p>
+  <div class="pb"><i id="xpbar"></i></div>
+  <p id="xptext"></p>
   <p id="toolname">Escoba lunar</p>
-  <p id="rate"></p>
   <p id="coords"></p>
   <p id="near"></p>
 </section>
 
 <section id="mapbox" class="panel">
-  <canvas id="map" width="256" height="128"></canvas>
+  <canvas id="map" width="512" height="256"></canvas>
   <label for="warp">Viajar a</label>
   <select id="warp"></select>
 </section>
 
+<div id="fuel" aria-hidden="true"><i id="fuelbar"></i></div>
 <nav id="bar">
-  <button id="bclean" class="on" title="Tecla E">Limpiar<span class="long">: sí</span></button>
-  <button id="bshop" title="Tecla T">Tienda</button>
-  <button id="bview" title="Tecla V">Vista<span class="long">: 3.ª persona</span></button>
-  <button id="bemote" title="Tecla G · números 1 a 7">Gestos</button>
-  <button id="borbit" title="Tecla O">Órbita</button>
-  <span id="hint">WASD para moverte · arrastra para girar la cámara · rueda para alejarte · V primera persona · G gestos · O órbita</span>
+  <button id="bclean" class="on" title="Encender o apagar la limpieza · tecla E"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3l7 7-9 5-3-3zM8 13l3 3-5 5H3v-3z"/></svg><span>Limpiar</span><kbd>E</kbd></button>
+  <button id="bscan" title="Buscar basura valiosa · tecla Q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 4.2 12.6L20 21l1-1-4.4-4.8A7 7 0 0 0 11 4zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/></svg><span>Escáner</span><kbd>Q</kbd></button>
+  <button id="bshop" title="Herramientas, mejoras y trajes · tecla T"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 11h3v9h5v-6h4v6h5v-9h3z"/></svg><span>Base</span><kbd>T</kbd></button>
+  <button id="bview" title="Primera o tercera persona · tecla V"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6 5 2 12 2 12s4 7 10 7 10-7 10-7-4-7-10-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z"/></svg><span>Vista</span><kbd>V</kbd></button>
+  <button id="bemote" title="Gestos y bailes · tecla G"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM4 6l6 4h4l6-4 1 2-6 4v4l2 6h-2.4L12 17l-2.600 5H7l2-6v-4L3 8z"/></svg><span>Gestos</span><kbd>G</kbd></button>
+  <button id="borbit" title="Ver la Luna desde el espacio · tecla O"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM2 15c0-2 3-4 4-4.500v2C4 14 4 15 5 15.500c4 1.500 14-2 15-5 .3-1-1-1.500-3-1.500l-1-1.500c4-.5 6 .5 6 2.500 0 4-9 8-16 8-2.500 0-4-1-4-3z"/></svg><span>Órbita</span><kbd>O</kbd></button>
+  <button id="bsound" title="Sonido · tecla M"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l6 5V4L8 9zm12-1v8a4.500 4.500 0 0 0 0-8z"/></svg><span>Sonido</span><kbd>M</kbd></button>
 </nav>
 
 <div id="emotes" class="panel" hidden></div>
@@ -81,7 +94,7 @@
 <div id="start" class="modal open">
   <form id="startform" class="card">
     <h1>Limpia la Luna</h1>
-    <p>La Luna está sucia. Toda ella: 37,9 millones de km² de regolito por pulir. Únete a la cuadrilla, limpia, gana créditos y consigue mejores herramientas.</p>
+    <p>La Luna está sucia. Toda ella: 37,9 millones de km². Únete a la cuadrilla, cumple contratos, encadena basura y vuela con tu propulsor hacia la siguiente chatarra.</p>
     <label for="name">Tu nombre de astronauta</label>
     <input id="name" maxlength="20" autocomplete="nickname" required>
     <button type="submit" class="primary">Empezar a limpiar</button>
@@ -91,8 +104,14 @@
 
 <div id="shop" class="modal">
   <div class="card wide">
-    <header><h2>Tienda de herramientas</h2><button class="close" data-close="shop" aria-label="Cerrar">×</button></header>
-    <p class="muted">Cada metro que limpias te da créditos. Las herramientas grandes limpian más rápido.</p>
+    <header><h2>Base lunar</h2><button class="close" data-close="shop" aria-label="Cerrar">×</button></header>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="tools">Herramientas</button>
+      <button role="tab" data-tab="up">Mejoras</button>
+      <button role="tab" data-tab="suits">Trajes</button>
+      <button role="tab" data-tab="top">Ranking</button>
+      <button role="tab" data-tab="help">Ayuda</button>
+    </div>
     <div id="items"></div>
   </div>
 </div>

@@ -15,8 +15,9 @@ npm start          # abre http://localhost:3000
 Abre la página en dos pestañas para ver a dos astronautas a la vez.
 
 Controles: **WASD** o flechas para moverte, **V** para cambiar entre primera y tercera persona, **Mayús** para correr, **espacio**
-para saltar (con gravedad lunar), **arrastrar** para girar la cámara, **rueda**
-para alejarte, **E** para encender o apagar la limpieza, **T** para la tienda,
+para saltar (mantenlo pulsado para volar con el propulsor), **Q** para el escáner de
+basura valiosa, **M** para el sonido, **arrastrar** para girar la cámara, **rueda**
+para alejarte, **E** para encender o apagar la limpieza, **T** para la base (herramientas, mejoras, trajes, ranking y ayuda),
 **G** para el menú de gestos (o **1** a **7** directamente) y **O** para la vista orbital.
 En el móvil aparece un joystick.
 
@@ -43,6 +44,27 @@ En el móvil aparece un joystick.
 - **Gestos y bailes**: saludar, aplaudir, señalar, baile robot, paso lunar, giro
   con escoba y sentarse. Los demás jugadores los ven.
 
+## Progreso
+
+- **Combos**: cada objeto recogido antes de 7 segundos alarga la racha; el
+  multiplicador sube 0,25 cada 4 objetos, hasta ×3.
+- **Contratos**: siempre hay tres activos (limpiar área, recoger basura, combos,
+  fragmentos, visitar sitios). Se puede cambiar uno por minuto.
+- **Rangos**: todo lo ganado suma experiencia, de Recluta a Leyenda lunar. Seis rangos
+  desbloquean trajes.
+- **Mejoras**: radio, velocidad, imán para la basura y combustible del propulsor.
+
+Las cifras están en `shared/progress.js`. Las partidas guardadas antes de estos
+cambios siguen funcionando.
+
+## Gráficos
+
+Sombras del Sol, grano del regolito a tres escalas, huellas y rodadas (en un mapa de
+48 m alrededor del jugador), rocas fijas en cada sector, reflejos en metal y visores,
+marcas de impacto, Vía Láctea y resplandor en alto rango dinámico. Si el juego baja
+de unos 34 cuadros por segundo, reduce la calidad por pasos. El sonido se genera por
+código, sin archivos.
+
 Si la página se abre sin servidor (por ejemplo, como archivo estático), juega
 sola en "modo sin conexión" con la misma lógica y guarda en el navegador.
 
@@ -67,6 +89,7 @@ sola en "modo sin conexión" con la misma lógica y guarda en el navegador.
 | `shared/moon.js` | Matemática de la Luna: celdas, sectores, relieve, lugares |
 | `shared/world.js` | Sitios históricos, basura, zonas protegidas, gestos |
 | `shared/game-core.js` | Reglas del juego: herramientas, créditos, compras, meteoritos, anti-trampas |
+| `shared/progress.js` | Rangos, trajes, mejoras, combos y contratos |
 | `server.js` | Servidor: página, WebSocket, guardado en `data/world.json`, Stripe |
 | `public/js/main.js` | Render 3D (Three.js), controles, interfaz |
 | `public/js/astronaut.js` | Astronauta articulado, herramientas, animaciones y gestos |
@@ -75,6 +98,13 @@ sola en "modo sin conexión" con la misma lógica y guarda en el navegador.
 | `public/js/sites.js` | Modelos de los sitios históricos |
 | `public/js/meteors.js` | Meteoritos, impactos y fragmentos |
 | `public/js/orbit.js` | Vista orbital |
+| `public/js/ground.js` | Material del suelo: relieve fino, huellas, zonas limpias, impactos |
+| `public/js/rocks.js` | Rocas del paisaje y su colisión |
+| `public/js/sky.js` | Estrellas, Vía Láctea, Sol y Tierra |
+| `public/js/post.js` | Resplandor y color final de la imagen |
+| `public/js/mats.js`, `util.js` | Materiales y utilidades compartidas |
+| `public/js/hud.js` | Brújula, contratos, combo, rango y marcas del escáner |
+| `public/js/audio.js` | Efectos y música ambiental |
 | `public/js/terrain-build.js` | Construye la malla del terreno (en un Web Worker) |
 | `public/js/net.js` | Conexión al servidor o modo sin conexión |
 

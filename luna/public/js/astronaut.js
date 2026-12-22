@@ -4,8 +4,9 @@
 // El modelo mira hacia +Z, con Y hacia arriba y los pies en y = 0.
 import * as THREE from 'three';
 
-const L = (color, o = {}) => new THREE.MeshLambertMaterial({ color, ...o });
-const P = (color, o = {}) => new THREE.MeshPhongMaterial({ color, ...o });
+import { SUITS } from '../shared/progress.js';
+import { matte as L, metal as P } from './mats.js';
+
 export const MAT = {
   suit: L(0xeeebe4),
   suitShade: L(0xd6d2c8),
@@ -15,16 +16,16 @@ export const MAT = {
   sole: L(0x24272c),
   dark: L(0x2b2f36),
   hivis: L(0xff7a1a, { emissive: 0x3a1500 }),
-  reflect: P(0xe9eef5, { emissive: 0x30343a, specular: 0xffffff, shininess: 80 }),
-  visor: P(0x1d1408, { specular: 0xffd27a, shininess: 120, emissive: 0x120a00 }),
-  gold: P(0xc8962e, { specular: 0xffe3a0, shininess: 60 }),
-  lamp: new THREE.MeshBasicMaterial({ color: 0xfff6d8 }),
-  led: new THREE.MeshBasicMaterial({ color: 0x5cff8a }),
-  ledRed: new THREE.MeshBasicMaterial({ color: 0xff4a3a }),
-  metal: P(0xa8afb8, { specular: 0xffffff, shininess: 50 }),
+  reflect: P(0xe9eef5, { emissive: 0x30343a, metalness: 0.3 }),
+  visor: P(0xd89a34, { roughness: 0.06, metalness: 1 }),
+  gold: P(0xc8962e, { metalness: 1 }),
+  lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.8, 3.2) }),
+  led: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 2.6, 0.6) }),
+  ledRed: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.25, 0.15) }),
+  metal: P(0xa8afb8),
   wood: L(0x7a5232),
   bristle: L(0xd9b45a),
-  glass: new THREE.MeshPhongMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0.35, shininess: 100, specular: 0xffffff }),
+  glass: P(0x9fd4ff, { transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 }),
 };
 
 // ---------- Piezas ----------
@@ -39,6 +40,8 @@ export const cyl = (r1, r2, h, mat, x, y, z, seg = 16) => mesh(new THREE.Cylinde
 export const sph = (r, mat, x, y, z) => mesh(new THREE.SphereGeometry(r, 20, 14), mat, x, y, z);
 export const ring = (r, t, mat, x, y, z) => mesh(new THREE.TorusGeometry(r, t, 8, 24), mat, x, y, z);
 export const group = (x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); return g; };
+
+const JET = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 3.2, 7), transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
 
 function makeArm(side) {
   const shoulder = group(side * 0.37, 0.52, 0);
@@ -127,8 +130,19 @@ export function makeAstronaut() {
   const legL = makeLeg(1), legR = makeLeg(-1);
   hips.add(legL.hip, legR.hip);
 
+  // propulsor: dos llamas bajo la mochila
+  const jets = group(0, 0, -0.33);
+  torso.add(jets);
+  for (const x of [-0.17, 0.17]) {
+    torso.add(cyl(0.05, 0.075, 0.1, MAT.metal, x, 0.01, -0.33));
+    const f = mesh(new THREE.ConeGeometry(0.07, 0.6, 10, 1, true).rotateX(Math.PI).translate(0, -0.33, 0), JET, x, 0, 0);
+    jets.add(f);
+  }
+  jets.visible = false;
+  castAll(root);
+
   root.userData = {
-    hips, torso, head, armL, armR, legL, legR,
+    jets, hips, torso, head, armL, armR, legL, legR,
     tool: null, toolObj: null, inHand: null,
     phase: Math.random() * 6, speed: 0, seat: 0,
   };
@@ -303,8 +317,8 @@ function makeDrone() {
 function makeLaser() {
   const t = new THREE.Group();
   const add = THREE.AdditiveBlending;
-  const core = mesh(new THREE.CylinderGeometry(0.18, 0.18, 3000, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe0c0, transparent: true, opacity: 0.8, blending: add, depthWrite: false }), 0, 1500, 0);
-  const glow = mesh(new THREE.CylinderGeometry(0.8, 0.8, 3000, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xff5a08, transparent: true, opacity: 0.35, blending: add, depthWrite: false }), 0, 1500, 0);
+  const core = mesh(new THREE.CylinderGeometry(0.18, 0.18, 3000, 10, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 5, 3), transparent: true, opacity: 0.8, blending: add, depthWrite: false }), 0, 1500, 0);
+  const glow = mesh(new THREE.CylinderGeometry(0.8, 0.8, 3000, 16, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.8, 0.1), transparent: true, opacity: 0.35, blending: add, depthWrite: false }), 0, 1500, 0);
   const spot = mesh(new THREE.RingGeometry(0.5, 3, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.6, blending: add, depthWrite: false }), 0, 0.08, 0);
   t.add(core, glow, spot);
   t.userData = { core, glow, spot };
@@ -319,6 +333,24 @@ export function makeRemote() {
   g.add(cyl(0.008, 0.008, 0.18, MAT.metal, 0.03, 0.06, 0.05));
   return g;
 }
+
+// Cambia los colores del traje (los materiales se comparten entre quienes llevan el mismo)
+const suitMats = {};
+export function setSuit(av, id, root = av.userData.hips) {
+  if (!SUITS[id] || av.userData.suit === id) return;
+  av.userData.suit = id;
+  const m = suitMats[id] ||= (() => {
+    const { c, metal } = SUITS[id], mk = metal ? P : L;
+    return id === 'clasico' ? [MAT.suit, MAT.suitShade, MAT.hivis] : [mk(c[0]), mk(c[1]), L(c[2], { emissive: c[2], emissiveIntensity: 0.12 })];
+  })();
+  const slot = (x) => [MAT.suit, MAT.suitShade, MAT.hivis].indexOf(x);
+  root.traverse((o) => {
+    if (!o.isMesh || o.userData.noSuit) return;
+    o.userData.slot ??= slot(o.material);
+    if (o.userData.slot >= 0) o.material = m[o.userData.slot];
+  });
+}
+const castAll = (g) => g.traverse((o) => { if (o.isMesh && !o.material.transparent && !o.material.isMeshBasicMaterial) o.castShadow = o.receiveShadow = true; });
 
 export function setAvatarTool(av, id) {
   const u = av.userData;
@@ -340,7 +372,8 @@ export function setAvatarTool(av, id) {
   else if (id === 'dron') { u.toolObj = makeDrone(); u.inHand = makeRemote(); }
   else if (id === 'laser') { u.toolObj = makeLaser(); u.inHand = makeRemote(); }
   if (u.toolObj) av.add(u.toolObj);
-  if (u.inHand) u.armR.hand.add(u.inHand);
+  if (u.inHand) { u.armR.hand.add(u.inHand); u.inHand.traverse((o) => { o.userData.noSuit = true; }); castAll(u.inHand); }
+  if (u.toolObj) castAll(u.toolObj);
   u.seat = u.toolObj?.userData.seat ? 1 : 0;
 }
 
@@ -352,6 +385,9 @@ export function animateAvatar(av, speed, air, cleaning, dt, t, emote = '') {
   const u = av.userData;
   if (emote !== u.emote) { u.emote = emote; u.emoteT = 0; }
   u.emoteT = (u.emoteT || 0) + dt;
+  // llama del propulsor: visible mientras sube o flota alto
+  u.jets.visible = !!u.thrust;
+  if (u.thrust) u.jets.scale.y = 0.7 + Math.random() * 0.6;
   const k = Math.min(1, dt * 10);
   u.speed = damp(u.speed, speed, Math.min(1, dt * 6));
   const s = u.speed;

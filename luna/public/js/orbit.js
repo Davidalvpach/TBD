@@ -2,7 +2,8 @@
 // limpiado por todos, los astronautas conectados, los sitios históricos y las
 // lluvias de meteoritos.
 import * as THREE from 'three';
-import { latLonToDir, dirToLatLon, sunDir, normalize } from '../shared/moon.js';
+import { latLonToDir, dirToLatLon, sunDir } from '../shared/moon.js';
+import { makeStars, makeEarth } from './sky.js';
 import { SITES, BIN_W, BIN_H } from '../shared/world.js';
 
 const RK = 1737.4; // radio en km
@@ -25,7 +26,7 @@ function sprite(color, size, ring = false) {
 }
 const v3 = (d, r = RK) => new THREE.Vector3(d[0] * r, d[1] * r, d[2] * r);
 
-export function createOrbit({ renderer, labelsEl, onWarp }) {
+export function createOrbit({ renderer, post, labelsEl, onWarp }) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 10, 1e6);
   const sd = sunDir();
@@ -33,19 +34,10 @@ export function createOrbit({ renderer, labelsEl, onWarp }) {
   sun.position.set(sd[0], sd[1], sd[2]);
   scene.add(sun, new THREE.AmbientLight(0x8090a8, 0.22));
 
-  // estrellas
-  {
-    const n = 4000, p = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const v = normalize([Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1]);
-      p.set([v[0] * 5e5, v[1] * 5e5, v[2] * 5e5], i * 3);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.3, sizeAttenuation: false })));
-  }
+  scene.add(makeStars(5e5));
   // la Tierra, a su distancia real (384.400 km) en la dirección +x
-  const earth = new THREE.Mesh(new THREE.SphereGeometry(6371, 48, 32), new THREE.MeshLambertMaterial({ color: 0x3a6fb5, emissive: 0x0a1830 }));
+  const earth = makeEarth(6371);
+  earth.userData.sun.set(sd[0], sd[1], sd[2]);
   earth.position.set(384400, 0, 0);
   scene.add(earth);
 
@@ -188,8 +180,7 @@ export function createOrbit({ renderer, labelsEl, onWarp }) {
     place(meLabel, meMark.position, true);
     place(evLabel, evMark.position, !!event);
 
-    renderer.clear();
-    renderer.render(scene, camera);
+    post.render(() => renderer.render(scene, camera), t);
   }
 
   return { open, close, render, setMap, setBins, get active() { return active; }, get bins() { return binsTotal; } };

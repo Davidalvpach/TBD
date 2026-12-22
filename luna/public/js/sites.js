@@ -1,15 +1,14 @@
 // Sitios históricos: lo que dejaron las misiones reales, en sus coordenadas reales.
 // Los modelos son sencillos y se construyen solo cuando estás a menos de 3 km.
 import * as THREE from 'three';
+import { matte as L, metal as Ph, foilBump } from './mats.js';
 import { SITES } from '../shared/world.js';
 import { chordDist, frame, terrainHeight, offsetDir } from '../shared/moon.js';
 
-const L = (color, o = {}) => new THREE.MeshLambertMaterial({ color, ...o });
-const Ph = (color, o = {}) => new THREE.MeshPhongMaterial({ color, specular: 0xffffff, shininess: 70, ...o });
 const M = {
-  gold: Ph(0xd4a02c, { specular: 0xfff0b0, shininess: 90 }), foil: Ph(0x8a7b55, { specular: 0xffe0a0 }),
+  gold: Ph(0xd4a02c, { metalness: 1, bumpMap: foilBump(), bumpScale: 4 }), foil: Ph(0x8a7b55, { bumpMap: foilBump(), bumpScale: 3 }),
   silver: Ph(0xc6cad1), white: L(0xe6e4dc), grey: L(0x7c828b), dark: L(0x24272c), black: L(0x111215),
-  solar: Ph(0x1b3470, { specular: 0x9ab4ff, shininess: 100 }), red: L(0xb3262e), blue: L(0x22397a),
+  solar: Ph(0x1b3470, { roughness: 0.18, metalness: 0.6 }), red: L(0xb3262e), blue: L(0x22397a),
   orange: L(0xd9822b), mesh: L(0x9aa0a8, { wireframe: true }),
 };
 const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); return o; };
@@ -257,7 +256,7 @@ function buildSite(s) {
     const mast = new THREE.Group();
     mast.add(cyl(0.06, 0.08, 6, M.grey, 0, 3, 0, 6));
     const head = box(0.9, 0.5, 0.25, M.dark, 0, 6.1, 0);
-    head.add(box(0.8, 0.4, 0.02, new THREE.MeshBasicMaterial({ color: 0xfff4dc }), 0, 0, 0.14));
+    head.add(box(0.8, 0.4, 0.02, new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8.4, 7) }), 0, 0, 0.14));
     head.rotation.x = 0.5;
     mast.add(head);
     mast.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
@@ -265,10 +264,7 @@ function buildSite(s) {
     mast.lookAt(0, 0, 0);
     g.add(mast);
   }
-  const lamp = new THREE.PointLight(0xfff1dc, 900, 140, 1.6);
-  lamp.position.set(0, 18, 0);
-  g.add(lamp);
-  g.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+  g.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; if (!o.material.transparent) o.castShadow = o.receiveShadow = !o.isInstancedMesh; });
   return g;
 }
 
@@ -293,13 +289,19 @@ function settle(g, s, toLocal, toLocalVec, worldAt) {
 
 export function createSites({ scene, toLocal, toLocalVec, worldAt }) {
   const built = new Map();
-  let lastPos = null;
+  // un solo foco que se muda al sitio más cercano (cambiar el número de luces
+  // obligaría a recompilar todos los materiales)
+  const lamp = new THREE.PointLight(0xfff1dc, 0, 140, 1.6);
+  scene.add(lamp);
+  let lastPos = null, lit = false;
   function update(pos, recentered) {
     if (!recentered && lastPos && chordDist(pos, lastPos) < 50) return;
     lastPos = pos;
+    lit = false;
     for (const s of SITES) {
       const d = chordDist(pos, s.dir);
       let g = built.get(s.id);
+      if (d < 1500) { lamp.position.copy(toLocal(worldAt(s.dir, terrainHeight(...s.dir) + 18))); lit = true; }
       if (d < 3000) {
         if (!g) { g = buildSite(s); built.set(s.id, g); scene.add(g); recentered = true; }
         if (recentered) settle(g, s, toLocal, toLocalVec, worldAt);
@@ -309,6 +311,8 @@ export function createSites({ scene, toLocal, toLocalVec, worldAt }) {
       }
     }
   }
-  return { update, refresh: (pos) => update(pos, true) };
+  // de día manda el Sol; de noche, los reflectores
+  const setDay = (day) => { lamp.intensity = lit ? 520 - 460 * day : 0; };
+  return { update, setDay, refresh: (pos) => update(pos, true) };
 }
 

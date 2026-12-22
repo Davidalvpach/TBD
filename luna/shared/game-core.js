@@ -10,11 +10,15 @@ import {
   cleanArea, dirtyArea, isProtected, binOf,
 } from './world.js';
 
+import {
+  SUITS, UPGRADES, upgradeCost, statsFor, rankOf, COMBO_MS, comboMult, firstContracts, newContract,
+} from './progress.js';
+
 export const TOOLS = {
   escoba: { name: 'Escoba lunar', radius: 1.2, speed: 4, price: 0, desc: 'Lo básico. Paciencia de astronauta.' },
-  aspiradora: { name: 'Aspiradora de regolito', radius: 3, speed: 5, price: 3000, desc: 'Radio de 3 m.' },
-  barredora: { name: 'Barredora lunar', radius: 8, speed: 12, price: 40000, desc: 'Un vehículo: radio de 8 m y 12 m/s.' },
-  dron: { name: 'Dron limpiador', radius: 20, speed: 25, price: 400000, desc: 'Vuela bajo y limpia 20 m a la redonda.' },
+  aspiradora: { name: 'Aspiradora de regolito', radius: 3, speed: 5, price: 3000, desc: 'Traga el polvo por la manguera.' },
+  barredora: { name: 'Barredora lunar', radius: 8, speed: 12, price: 40000, desc: 'Un vehículo con cepillos giratorios.' },
+  dron: { name: 'Dron limpiador', radius: 20, speed: 25, price: 400000, desc: 'Vuela bajo y levanta todo a su paso.' },
   laser: { name: 'Láser orbital', radius: 60, speed: 40, usd: 4.99, desc: 'Un rayo desde órbita. Solo de pago.' },
 };
 export const PACKS = {
@@ -99,7 +103,7 @@ export class GameCore {
 
   // ---------- Conexiones ----------
   connect(id) {
-    this.clients.set(id, { id, rec: null, pos: null, heading: 0, alt: 0, emote: '', lastMove: 0, lastClean: 0 });
+    this.clients.set(id, { id, rec: null, pos: null, heading: 0, alt: 0, emote: '', lastMove: 0, lastClean: 0, combo: 0, comboAt: 0 });
   }
   disconnect(id) {
     const c = this.clients.get(id);
@@ -108,7 +112,53 @@ export class GameCore {
   }
 
   pub(rec) {
-    return { name: rec.name, credits: rec.credits, tools: rec.tools, tool: rec.tool, cleaned: rec.cleaned };
+    return {
+      name: rec.name, credits: rec.credits, tools: rec.tools, tool: rec.tool, cleaned: rec.cleaned,
+      xp: rec.xp, up: rec.up, suit: rec.suit, contracts: rec.contracts, visited: rec.visited, done: rec.done,
+    };
+  }
+  // Rellena lo que falte en partidas guardadas con versiones anteriores
+  upgradeRec(rec) {
+    rec.visited ||= [];
+    rec.xp ??= rec.cleaned || 0;
+    rec.up ||= {};
+    rec.suit ||= 'clasico';
+    rec.done ??= 0;
+    rec.nextContract ??= 4;
+    rec.contracts ||= firstContracts().map((k) => (k.site && rec.visited.includes(k.site) ? newContract(k.id, this.statsOf(rec), rec.visited, ['area', 'basura', 'visita']) : k));
+  }
+  statsOf(rec) { return statsFor(TOOLS[rec.tool], rec.up); }
+
+  // Ganancias por jugar: créditos y experiencia (la que da el rango)
+  earn(c, v) {
+    const before = rankOf(c.rec.xp).i;
+    c.rec.credits += v;
+    c.rec.xp += v;
+    const r = rankOf(c.rec.xp);
+    if (r.i > before) {
+      const suit = Object.values(SUITS).find((s) => s.rank === r.i);
+      this.send(c.id, { t: 'rank', i: r.i, name: r.name, suit: suit?.name || null });
+    }
+  }
+  // Avanza los contratos que coincidan. set: el valor se fija en vez de sumarse (combos)
+  progress(c, kind, n, match = null, set = false) {
+    const list = c.rec.contracts;
+    for (let i = 0; i < list.length; i++) {
+      const k = list[i];
+      if (k.kind !== kind || (match && !match(k))) continue;
+      k.n = Math.min(k.goal, set ? Math.max(k.n, n) : k.n + n);
+      if (k.n < k.goal) continue;
+      c.rec.done++;
+      this.earn(c, k.reward);
+      this.send(c.id, { t: 'contract', text: k.text, reward: k.reward });
+      const others = list.filter((x) => x !== k).map((x) => x.kind);
+      list[i] = newContract(c.rec.nextContract++, this.statsOf(c.rec), c.rec.visited, [...others, k.kind]);
+    }
+  }
+  // Los diez que más han limpiado
+  top() {
+    return [...this.players.values()].filter((p) => p.cleaned > 0).sort((a, b) => b.cleaned - a.cleaned).slice(0, 10)
+      .map((p) => [p.name, p.cleaned, rankOf(p.xp || 0).name]);
   }
   you(c) {
     this.send(c.id, { t: 'you', ...this.pub(c.rec) });
@@ -136,7 +186,7 @@ export class GameCore {
       this.players.set(rec.token, rec);
     }
     if (m.name) rec.name = cleanName(m.name);
-    rec.visited ||= [];
+    this.upgradeRec(rec);
     c.rec = rec;
     c.pos = isDir(rec.pos) ? normalize(rec.pos) : around(SPAWN, 130, 200);
     c.lastMove = Date.now();
@@ -156,8 +206,7 @@ export class GameCore {
     if (!isDir(m.p)) return;
     const p = normalize(m.p);
     const dt = Math.min(5, (now - c.lastMove) / 1000);
-    const tool = TOOLS[c.rec.tool];
-    const allowed = (tool.speed * 2.2 + 6) * dt + 3;
+    const allowed = (this.statsOf(c.rec).speed * 2.2 + 6) * dt + 3;
     if (chordDist(p, c.pos) > allowed) {
       this.send(c.id, { t: 'correct', p: c.pos });
       c.lastMove = now;
@@ -172,7 +221,8 @@ export class GameCore {
     for (const s of SITES)
       if (!c.rec.visited.includes(s.id) && chordDist(p, s.dir) < VISIT_R) {
         c.rec.visited.push(s.id);
-        c.rec.credits += SITE_BONUS;
+        this.earn(c, SITE_BONUS);
+        this.progress(c, 'visita', 1, (k) => k.site === s.id);
         this.you(c);
         this.send(c.id, { t: 'notice', text: `Visitaste ${s.name}: +${SITE_BONUS} créditos` });
       }
@@ -181,19 +231,28 @@ export class GameCore {
   on_clean(c, m, now) {
     if (!isDir(m.p) || now - c.lastClean < 50) return;
     const p = normalize(m.p);
-    const r = TOOLS[c.rec.tool].radius;
-    if (chordDist(p, c.pos) > 25 + r) return;
+    const { radius: r, magnet } = this.statsOf(c.rec);
+    if (chordDist(p, c.pos) > 25 + r || c.alt > 3) return;
     c.lastClean = now;
-    const { n, items } = cleanArea(this.sectors, p, r);
+    const { n, items } = cleanArea(this.sectors, p, r, magnet);
     let gain = n;
-    for (const it of items) gain += DEBRIS_BY_ID[it.type].value;
     // dentro de una lluvia de meteoritos, la limpieza vale el doble
     if (this.event && chordDist(p, this.event.p) < this.event.r) gain += n;
+    if (items.length) {
+      // cadena de basura: cada objeto sube el combo
+      c.combo = now - c.comboAt < COMBO_MS ? c.combo : 0;
+      c.comboAt = now;
+      let v = 0;
+      for (const it of items) v += Math.round(DEBRIS_BY_ID[it.type].value * comboMult(++c.combo));
+      gain += v;
+      this.send(c.id, { t: 'gain', v, items: items.map((it) => it.type), combo: c.combo, mult: comboMult(c.combo) });
+    }
     if (this.event) {
       const left = [];
       for (const fr of this.event.frags) {
-        if (chordDist(fr.p, p) < r + 0.8) {
+        if (chordDist(fr.p, p) < r + magnet + 0.8) {
           gain += fr.v;
+          this.progress(c, 'frag', 1);
           this.broadcastNear(fr.p, { t: 'frag', id: fr.id, by: c.id, v: fr.v });
         } else left.push(fr);
       }
@@ -203,12 +262,18 @@ export class GameCore {
       c.rec.cleaned += n;
       this.cleaned += n;
       this.addBin(p, n);
+      this.progress(c, 'area', n);
+    }
+    if (items.length) {
+      this.progress(c, 'basura', items.length);
+      this.progress(c, 'combo', c.combo, null, true);
+      for (const it of items) this.progress(c, 'tipo', 1, (k) => k.type === it.type);
     }
     if (gain) {
-      c.rec.credits += gain;
+      this.earn(c, gain);
       this.you(c);
     }
-    const ev = { t: 'clean', p, r, by: c.id };
+    const ev = { t: 'clean', p, r, m: magnet, by: c.id };
     for (const o of this.clients.values())
       if (o !== c && o.pos && chordDist(o.pos, p) < NEAR_EVENTS_M) this.send(o.id, ev);
   }
@@ -237,15 +302,42 @@ export class GameCore {
   }
 
   on_buy(c, m) {
-    const tool = TOOLS[m.item];
+    const tool = Object.hasOwn(TOOLS, m.item) && TOOLS[m.item];
     if (!tool || tool.usd || c.rec.tools.includes(m.item)) return;
     if (c.rec.credits < tool.price) return this.send(c.id, { t: 'notice', text: 'No tienes créditos suficientes.' });
     c.rec.credits -= tool.price;
     c.rec.tools.push(m.item);
     c.rec.tool = m.item;
     this.you(c);
-    this.send(c.id, { t: 'notice', text: `Compraste: ${tool.name}` });
+    this.send(c.id, { t: 'bought', text: `Compraste: ${tool.name}` });
   }
+
+  on_upgrade(c, m) {
+    const u = Object.hasOwn(UPGRADES, m.id) && UPGRADES[m.id];
+    const lvl = c.rec.up[m.id] || 0;
+    if (!u || lvl >= u.max) return;
+    const cost = upgradeCost(m.id, lvl);
+    if (c.rec.credits < cost) return this.send(c.id, { t: 'notice', text: 'No tienes créditos suficientes.' });
+    c.rec.credits -= cost;
+    c.rec.up[m.id] = lvl + 1;
+    this.you(c);
+    this.send(c.id, { t: 'bought', text: `${u.name}: nivel ${lvl + 1}` });
+  }
+  on_suit(c, m) {
+    if (!Object.hasOwn(SUITS, m.id) || SUITS[m.id].rank > rankOf(c.rec.xp).i) return;
+    c.rec.suit = m.id;
+    this.you(c);
+  }
+  // Cambiar un contrato que no apetece (uno por minuto)
+  on_swap(c, m, now) {
+    const list = c.rec.contracts, i = list.findIndex((k) => k.id === m.id);
+    if (i < 0) return;
+    if (now - (c.lastSwap || 0) < 60000) return this.send(c.id, { t: 'notice', text: 'Solo puedes cambiar un contrato por minuto.' });
+    c.lastSwap = now;
+    list[i] = newContract(c.rec.nextContract++, this.statsOf(c.rec), c.rec.visited, list.map((k) => k.kind));
+    this.you(c);
+  }
+  on_top(c) { this.send(c.id, { t: 'top', list: this.top() }); }
 
   // Compras con dinero real: el servidor crea el pago; la herramienta solo se
   // entrega cuando el proveedor confirma (grant).
@@ -353,7 +445,7 @@ export class GameCore {
         const near = [];
         for (const o of list)
           if (o !== c && chordDist(o.pos, c.pos) < NEAR_PLAYERS_M)
-            near.push([o.id, o.pos[0], o.pos[1], o.pos[2], +o.heading.toFixed(2), +o.alt.toFixed(2), o.rec.tool, o.rec.name, o.emote]);
+            near.push([o.id, o.pos[0], o.pos[1], o.pos[2], +o.heading.toFixed(2), +o.alt.toFixed(2), o.rec.tool, o.rec.name, o.emote, o.rec.suit]);
         this.send(c.id, { t: 'players', list: near });
       }
     }

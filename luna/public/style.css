@@ -41,8 +41,6 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 button.primary, button.on { background: var(--hivis); border-color: var(--hivis); color: #1a0d00; }
 button:disabled { opacity: 0.45; cursor: default; }
 
-#bar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; max-width: calc(100vw - 330px); }
-#hint { font-size: 13px; color: var(--muted); background: var(--panel); border-radius: 10px; padding: 6px 10px; }
 
 #visor { position: fixed; inset: 0; pointer-events: none; display: none;
   background: radial-gradient(ellipse 75% 70% at 50% 46%, transparent 62%, rgba(200, 150, 40, 0.05) 78%, rgba(10, 8, 4, 0.7) 100%); }
@@ -78,7 +76,6 @@ body.fp #visor { display: block; }
   #joy { display: block; position: fixed; left: 24px; bottom: 200px; width: 120px; height: 120px; border-radius: 50%; border: 2px solid var(--line); background: rgba(255, 255, 255, 0.05); touch-action: none; }
   #knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
   #bjump { display: block; position: fixed; right: 24px; bottom: 200px; width: 64px; height: 64px; border-radius: 50%; font-size: 26px; }
-  #hint { display: none; }
 }
 @media (max-width: 760px) {
   #global { width: 200px; padding: 8px 10px; }
@@ -88,20 +85,16 @@ body.fp #visor { display: block; }
   #rate, #near { display: none; }
   #mapbox { width: 180px; }
   #mapbox label, #warp { display: none; }
-  #bar { max-width: calc(100vw - 210px); left: auto; right: 12px; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .toast { animation-duration: 0.01s; } }
 
-#bar button { white-space: nowrap; }
-@media (max-width: 1400px) { #hint { display: none; } }
-@media (max-width: 1250px) and (min-width: 701px) { #bar { left: auto; right: 12px; transform: none; } }
 /* Gestos */
-#emotes { left: 50%; bottom: 64px; transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, auto); gap: 6px; padding: 8px; }
+#emotes { left: 50%; bottom: 84px; transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, auto); gap: 6px; padding: 8px; }
 #emotes button { font-size: 13px; }
 #emotes kbd { color: var(--muted); font: 11px Inter, sans-serif; margin-right: 4px; }
 
 /* Sitios históricos */
-#siteinfo { left: 12px; bottom: 250px; width: 300px; border-color: rgba(242, 193, 78, 0.5); }
+#siteinfo { right: 12px; bottom: 12px; width: 300px; border-color: rgba(242, 193, 78, 0.5); }
 #siteinfo h3 { margin: 2px 0 6px; font: 700 20px 'Chakra Petch', sans-serif; color: #f2c14e; }
 #siteinfo #sitefact { font-size: 14px; margin-bottom: 6px; }
 .kicker { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
@@ -109,7 +102,7 @@ body.fp #visor { display: block; }
 .muted { color: var(--muted); }
 
 /* Lluvia de meteoritos */
-#eventhud { top: 196px; right: 12px; width: 250px; border-color: rgba(255, 122, 26, 0.6); }
+#eventhud { top: 226px; right: 12px; width: 250px; border-color: rgba(255, 122, 26, 0.6); }
 .evbig { font: 700 22px 'Chakra Petch', sans-serif; color: var(--hivis); }
 #eventhud button { margin-top: 6px; }
 
@@ -129,15 +122,12 @@ body.fp #visor { display: block; }
 .legend .lg-me { background: var(--hivis); }
 .legend .lg-pl { background: #fff; }
 .legend .lg-site { background: #f2c14e; }
-body.orbit #global, body.orbit #me, body.orbit #mapbox, body.orbit #bar, body.orbit #labels, body.orbit #siteinfo,
+body.orbit #compass, body.orbit #combo, body.orbit #contracts, body.orbit #fuel, body.orbit #global, body.orbit #me, body.orbit #mapbox, body.orbit #bar, body.orbit #labels, body.orbit #siteinfo,
 body.orbit #eventhud, body.orbit #joy, body.orbit #bjump, body.orbit #visor, body.orbit #emotes { display: none !important; }
 #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
 #fade.on { opacity: 1; }
 @media (max-width: 760px) {
-  #bar { left: 12px; right: 12px; max-width: none; transform: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-  #bar button { font-size: 13px; padding: 8px 4px; overflow: hidden; text-overflow: ellipsis; }
   #mapbox { bottom: 64px; }
-  #bar .long { display: none; }
   #siteinfo { top: 128px; bottom: auto; left: 12px; right: 12px; width: auto; padding: 8px 10px; }
   #siteinfo h3 { font-size: 16px; margin: 0 0 2px; }
   #siteinfo #sitefact { font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
@@ -149,3 +139,105 @@ body.orbit #eventhud, body.orbit #joy, body.orbit #bjump, body.orbit #visor, bod
   .legend { display: none; }
 }
 [hidden] { display: none !important; }
+
+/* ---------- Interfaz de juego ---------- */
+#bar { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 6px; }
+#bar button { position: relative; display: grid; justify-items: center; gap: 2px; width: 74px; padding: 8px 4px 6px; background: var(--panel); font: 600 12px Inter, sans-serif; }
+#bar button.on { background: var(--hivis); }
+#bar svg { width: 24px; height: 24px; fill: currentColor; }
+#bar kbd { position: absolute; top: 4px; right: 6px; font: 600 10px Inter, sans-serif; opacity: 0.55; }
+#bar button:disabled { opacity: 0.4; }
+.pb { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; margin: 5px 0; }
+.pb i { display: block; height: 100%; width: 0; background: var(--hivis); border-radius: 3px; transition: width 0.25s; }
+#rankname { font: 700 15px 'Chakra Petch', sans-serif; margin-top: 4px; }
+#xptext { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+
+#contracts { top: 150px; left: 12px; width: 270px; }
+#contracts h2 { margin: 0 0 6px; font-size: 14px; font-weight: 500; color: var(--muted); }
+#clist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+#clist li { position: relative; animation: slidein 0.4s; }
+.ct { font-weight: 600; font-size: 14px; padding-right: 30px; }
+.cn { font-size: 12px; color: var(--muted); }
+.swap { position: absolute; right: -6px; top: -8px; min-height: 34px; width: 34px; padding: 0; background: none; border: 0; color: var(--muted); font-size: 17px; }
+.swap:hover { color: var(--ink); }
+@keyframes slidein { from { opacity: 0; transform: translateX(-20px); } }
+
+#compass { position: fixed; top: 12px; left: 50%; width: min(520px, calc(100vw - 600px)); height: 52px; margin-left: calc(min(520px, 100vw - 600px) / -2); overflow: hidden; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(10, 12, 16, 0.6) 20%, rgba(10, 12, 16, 0.6) 80%, transparent); }
+#compass::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 2px; height: 8px; background: var(--hivis); }
+.cm { position: absolute; left: 0; top: 0; display: grid; justify-items: center; white-space: nowrap; line-height: 1.15; }
+.cm b { font: 700 15px 'Chakra Petch', sans-serif; }
+.cm i { font: 11px Inter, sans-serif; color: var(--muted); }
+.cm.dir { top: 28px; }
+.cm.dir.half b { font-size: 11px; color: var(--muted); }
+.cm:not(.dir) b { font: 600 11.5px Inter, sans-serif; color: #f2c14e; }
+.cm.goal b { text-decoration: underline; text-underline-offset: 2px; }
+.cm.event b { color: #ff6a3a; }
+.cm.player b { color: #fff; }
+
+#combo { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; opacity: 0; transition: opacity 0.3s; pointer-events: none; text-shadow: 0 2px 8px #000; }
+#combo.show { opacity: 1; }
+#combo b { font: 700 44px/1 'Chakra Petch', sans-serif; color: var(--hivis); }
+#combo.pop b { animation: pop 0.25s; }
+#combo span { font-size: 13px; font-weight: 600; }
+#combo > i { width: 120px; height: 4px; margin-top: 5px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
+#combo > i > i { display: block; height: 100%; background: var(--hivis); transform-origin: left; }
+@keyframes pop { 40% { transform: scale(1.35); } }
+
+#banners { position: fixed; top: 22vh; left: 0; right: 0; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+.banner { display: grid; justify-items: center; padding: 12px 60px; text-align: center; background: linear-gradient(90deg, transparent, rgba(10, 12, 16, 0.82) 25%, rgba(10, 12, 16, 0.82) 75%, transparent); animation: banner 4.2s forwards; }
+.banner b { font: 700 30px/1.1 'Chakra Petch', sans-serif; color: var(--hivis); }
+.banner.rank b { color: #f2c14e; }
+.banner span { font-size: 15px; }
+@keyframes banner { 0% { opacity: 0; transform: scaleX(0.6); } 8%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+#toasts { top: auto; bottom: 120px; }
+
+#fuel { position: fixed; left: 50%; bottom: 92px; width: 200px; height: 7px; margin-left: -100px; border-radius: 4px; background: rgba(255, 255, 255, 0.16); overflow: hidden; opacity: 0; transition: opacity 0.4s; }
+#fuel.show { opacity: 1; }
+#fuel i { display: block; height: 100%; background: #5ad1ff; transform-origin: left; }
+#fuel.low i { background: #ff4a3a; }
+
+.tag { position: absolute; left: 0; top: 0; display: grid; justify-items: center; font-size: 11px; line-height: 1.2; padding-bottom: 12px; text-shadow: 0 1px 4px #000; color: #a8f2ff; white-space: nowrap; }
+.tag::after { content: ''; position: absolute; bottom: 0; width: 7px; height: 7px; transform: rotate(45deg); background: #5ae6ff; }
+.tag.rare { color: #ffd76a; font-size: 13px; }
+.tag.rare::after { background: #ffc22e; width: 10px; height: 10px; }
+
+.tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; background: none; border-radius: 0; padding: 8px 12px; color: var(--muted); border-bottom: 3px solid transparent; white-space: nowrap; }
+.tabs button[aria-selected=true] { color: var(--ink); border-color: var(--hivis); }
+#items { max-height: 60vh; overflow: auto; }
+.lvl { display: flex; gap: 3px; margin-top: 6px; }
+.lvl i { width: 26px; height: 6px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); }
+.lvl i.f { background: var(--hivis); }
+.sw { display: inline-flex; vertical-align: -5px; margin-right: 10px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+.sw i { width: 14px; height: 22px; }
+.rowtop { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.rowtop.mine { color: var(--hivis2); }
+.rowtop span:last-child { font-variant-numeric: tabular-nums; }
+.help { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.help dt { font-weight: 700; } .help dd { margin: 0; color: var(--muted); }
+
+@media (max-width: 1150px) { #bar button { width: 58px; } #bar kbd { display: none; } #bar { left: auto; right: 12px; transform: none; } #siteinfo { bottom: 92px; } #mapbox { width: 220px; } }
+@media (max-width: 900px) { #compass { top: 128px; width: calc(100vw - 24px); left: 12px; margin: 0; } #contracts { top: 186px; } #combo { top: 190px; } }
+@media (max-height: 700px) and (min-width: 761px) { #mapbox label, #warp { display: none; } #mapbox { width: 200px; } }
+@media (max-width: 760px) {
+  #bar { left: 8px; right: 8px; gap: 4px; justify-content: space-between; }
+  #bar button { width: auto; flex: 1; font-size: 10px; padding: 6px 0 4px; }
+  #bar svg { width: 21px; height: 21px; }
+  #mapbox { bottom: 80px; width: 120px; padding: 6px; }
+  #rate, #near, #coords, #toolname { display: none; }
+  #contracts { top: 186px; width: 190px; padding: 8px 10px; }
+  #contracts h2, #contracts .cn { display: none; }
+  #contracts .ct { font-size: 12px; }
+  #clist { gap: 6px; }
+  #combo { left: auto; right: 20px; transform: none; top: 200px; }
+  #siteinfo { top: auto; bottom: 156px; left: 140px; right: 12px; }
+  #eventhud { bottom: 290px; }
+  #emotes { bottom: 80px; }
+  .banner { padding: 10px 24px; } .banner b { font-size: 22px; }
+  .tabs button { padding: 8px 5px; font-size: 13px; flex: none; }
+  /* en móvil se ve un contrato; al tocarlo se despliegan los tres */
+  #contracts:not(.open) li:nth-child(n+2) { display: none; }
+  #contracts { cursor: pointer; }
+}
+@media (prefers-reduced-motion: reduce) { .banner, #combo.pop b, #clist li { animation-duration: 0.01s; } .banner { animation: none; } }

@@ -3,11 +3,11 @@
 // no se meta dentro del terreno al mirar hacia abajo.
 // Espacio de la cámara: -Z hacia delante, +Y arriba, +X a la derecha.
 import * as THREE from 'three';
-import { MAT, box, cap, cyl, ring, group, makeBroom, makeNozzle, makeRemote } from './astronaut.js';
+import { MAT, box, cap, cyl, ring, group, makeBroom, makeNozzle, makeRemote, setSuit } from './astronaut.js';
 
 export const vmScene = new THREE.Scene();
 export const vmCamera = new THREE.PerspectiveCamera(72, 1, 0.01, 10);
-const amb = new THREE.AmbientLight(0xaab4c0, 0.9);
+const amb = new THREE.AmbientLight(0xaab4c0, 0.2);
 const key = new THREE.DirectionalLight(0xfff6ea, 2.2);
 key.position.set(-1, 2, 1);
 vmScene.add(amb, key);
@@ -104,8 +104,9 @@ export function setViewTool(id) {
     screen.position.set(0, -0.1, 0.071);
     item.add(screen);
   }
-  if (item) pivot.add(item);
+  if (item) { pivot.add(item); item.traverse((o) => { o.userData.noSuit = true; }); }
 }
+export const setViewSuit = (id) => setSuit(rig, id, rig);
 
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 const Z = new THREE.Vector3(0, 0, 1);
@@ -120,7 +121,8 @@ function placeHand(glove, sleeve, at, shoulder) {
 export function updateViewmodel(dt, t, phase, walk, cleaning, light, aspect) {
   if (vmCamera.aspect !== aspect) { vmCamera.aspect = aspect; vmCamera.updateProjectionMatrix(); }
   key.intensity = 0.5 + 2.2 * light;
-  amb.intensity = 0.35 + 0.6 * light;
+  amb.intensity = 0.12 + 0.12 * light;
+  vmScene.environmentIntensity = 0.3 + 0.3 * light;
   // balanceo al caminar
   rig.position.set(Math.sin(phase) * 0.025 * walk, -Math.abs(Math.cos(phase)) * 0.035 * walk, 0);
   rig.rotation.z = Math.sin(phase) * 0.015 * walk;

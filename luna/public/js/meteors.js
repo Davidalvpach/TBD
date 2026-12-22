@@ -42,9 +42,9 @@ export function createMeteors({ scene, toLocal, toLocalVec, worldAt }) {
   // Meteoritos en el aire
   const rocks = [];
   const rockGeo = new THREE.DodecahedronGeometry(0.6, 0);
-  const rockMat = new THREE.MeshBasicMaterial({ color: 0xffb070 });
+  const rockMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 7, 2.5) });
   const trailGeo = new THREE.CylinderGeometry(0.05, 0.7, 1, 10, 1, true).translate(0, -0.5, 0);
-  const trailMat = new THREE.MeshBasicMaterial({ color: 0xff8a30, opacity: 0.55, ...add });
+  const trailMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.6, 0.4), opacity: 0.55, ...add });
   function meteor(p, ms) {
     const fr = frame(p);
     const a = Math.random() * Math.PI * 2;
@@ -63,7 +63,7 @@ export function createMeteors({ scene, toLocal, toLocalVec, worldAt }) {
 
   // Destellos de impacto
   const flashes = [];
-  const flashLight = new THREE.PointLight(0xffa050, 0, 60, 1.5);
+  const flashLight = new THREE.PointLight(0xffa050, 0, 120, 1.5);
   scene.add(flashLight);
   const ringGeo = new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2);
   function impact(p, r) {
@@ -76,14 +76,14 @@ export function createMeteors({ scene, toLocal, toLocalVec, worldAt }) {
     scene.add(s, wave);
     flashes.push({ s, wave, t: 0, r });
     flashLight.position.copy(pos).addScaledVector(up(p), 3);
-    flashLight.intensity = 80;
+    flashLight.intensity = 900;
     return pos;
   }
 
   // Fragmentos: cristales que flotan y brillan
   const frags = new Map();
   const fragGeo = new THREE.OctahedronGeometry(0.28, 0);
-  const fragMat = new THREE.MeshPhongMaterial({ color: 0x6fe8ff, emissive: 0x1a8fb0, specular: 0xffffff, shininess: 120 });
+  const fragMat = new THREE.MeshStandardMaterial({ color: 0x6fe8ff, emissive: 0x2fd0ff, emissiveIntensity: 1.8, roughness: 0.1 });
   function addFrags(list) {
     for (const f of list) {
       if (frags.has(f.id)) continue;
@@ -147,7 +147,7 @@ export function createMeteors({ scene, toLocal, toLocalVec, worldAt }) {
       f.wave.material.opacity = Math.max(0, 0.9 - k);
       if (k >= 1) { scene.remove(f.s, f.wave); flashes.splice(i, 1); }
     }
-    flashLight.intensity = Math.max(0, flashLight.intensity - dt * 160);
+    flashLight.intensity = Math.max(0, flashLight.intensity - dt * 1500);
     for (const f of frags.values()) {
       f.g.position.copy(ground(f.p, 0.55 + Math.sin(t * 2 + f.ph) * 0.12));
       f.g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up(f.p));

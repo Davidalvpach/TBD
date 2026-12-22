@@ -3,7 +3,7 @@
 // respetando las zonas protegidas.
 import {
   R, N, SECTOR, decodeKey, cellToDir, cellBit, cellSectorKey, cleanDisc, setCell, clearCell,
-  frame, latLonToDir, chordDist, PLACES,
+  frame, latLonToDir, chordDist, dirToCell, offsetDir, PLACES,
 } from './moon.js';
 
 // ---------- Sitios históricos (coordenadas reales) ----------
@@ -117,9 +117,26 @@ export function sectorDebris(k) {
   return items;
 }
 
+// Basura al alcance del imán: limpia la celda de cada objeto
+function attract(sectors, p, reach, fr, fresh) {
+  let n = 0;
+  const keys = new Set();
+  const m = Math.ceil(reach / 30);
+  for (let a = -m; a <= m; a++)
+    for (let b = -m; b <= m; b++) keys.add(cellSectorKey(...dirToCell(...offsetDir(p, (a * reach) / m, (b * reach) / m, fr))));
+  for (const k of keys)
+    for (const it of sectorDebris(k)) {
+      it.dir ||= cellToDir(it.f, it.i, it.j);
+      if (chordDist(it.dir, p) > reach) continue;
+      if (setCell(sectors, it.f, it.i, it.j)) { n++; fresh.add(k * 4096 + it.bit); }
+    }
+  return n;
+}
+
 // Limpia un disco (sin tocar zonas protegidas). Devuelve cuántas celdas se
 // limpiaron y qué basura había en ellas.
-export function cleanArea(sectors, p, r) {
+// magnet: metros extra de alcance para atraer basura (se limpia solo su celda).
+export function cleanArea(sectors, p, r, magnet = 0) {
   const fr = frame(p);
   const fresh = new Set();
   let n = 0;
@@ -130,6 +147,7 @@ export function cleanArea(sectors, p, r) {
     }
   }, skipZones(p, r, fr), fr);
   const items = [];
+  if (magnet > 0) n += attract(sectors, p, r + magnet, fr, fresh);
   if (n) {
     const touched = new Set();
     for (const v of fresh) touched.add(Math.floor(v / 4096));

@@ -7,13 +7,22 @@ import {
 import { TOOL_ORDER } from '../shared/game-core.js';
 import { buildIndex } from './terrain-build.js';
 import { connect } from './net.js';
-import { makeAstronaut, setAvatarTool, animateAvatar } from './astronaut.js';
-import { vmScene, vmCamera, setViewTool, updateViewmodel } from './viewmodel.js';
+import { makeAstronaut, setAvatarTool, setSuit, animateAvatar } from './astronaut.js';
+import { vmScene, vmCamera, setViewTool, setViewSuit, updateViewmodel } from './viewmodel.js';
 import { cleanArea, dirtyArea, DESTINATIONS, SITES, nearestSite, PROTECT_R, DEBRIS_BY_ID, EMOTES } from '../shared/world.js';
 import { createDebris } from './debris.js';
 import { createSites } from './sites.js';
 import { createMeteors } from './meteors.js';
 import { createOrbit } from './orbit.js';
+import { statsFor, rankOf, RANKS, SUITS, UPGRADES, upgradeCost } from '../shared/progress.js';
+import { createPost } from './post.js';
+import { createGround } from './ground.js';
+import { createRocks } from './rocks.js';
+import { makeStars, makeSun, makeEarth } from './sky.js';
+import { makeEnvironment } from './mats.js';
+import { canvasTex } from './util.js';
+import { sound } from './audio.js';
+import * as hud from './hud.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n, d = 0) => n.toLocaleString('es', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -26,6 +35,7 @@ const S = {
   cleaning: true, lastCleanPos: null, lastCleanT: 0, lastSend: 0,
   others: new Map(), stats: null, walked: 0, started: false,
   emote: '', emoteT: 0, orbit: false,
+  st: null, fuel: 1, jet: 0, stepAcc: 0, foot: 1, scan: null, scanReady: 0, lean: 0,
 };
 let token = null;
 try { token = localStorage.getItem('luna-token'); } catch {}
@@ -34,12 +44,16 @@ $('name').value = window.claude?.hot?.data?.name || savedName || `Astronauta-${1
 
 // ---------------- Three.js ----------------
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.autoClear = false;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.2, 200000);
+const post = createPost(renderer);
+scene.environment = vmScene.environment = makeEnvironment(renderer);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -49,61 +63,20 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-const sun = new THREE.DirectionalLight(0xfff6ea, 2.6);
-scene.add(sun, new THREE.AmbientLight(0xaab4c0, 0.9));
+const sun = new THREE.DirectionalLight(0xfff4e4, 4.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 900;
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
+const ambient = new THREE.AmbientLight(0xaab4c0, 0.12);
+scene.add(sun, sun.target, ambient);
+let shadowExt = 0;
 
-// Cielo: estrellas, Sol y Tierra (siguen a la cámara)
+// Cielo: sigue a la cámara y gira con el lugar de la Luna donde estás
 const sky = new THREE.Group();
 scene.add(sky);
-{
-  const n = 3000, p = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const v = normalize([Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1]);
-    p.set([v[0] * 90000, v[1] * 90000, v[2] * 90000], i * 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-  const stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.4, sizeAttenuation: false, depthWrite: false }));
-  stars.renderOrder = -2;
-  sky.add(stars);
-}
-function canvasTex(w, h, draw) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
-  map: canvasTex(128, 128, (x, w) => {
-    const g = x.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-    g.addColorStop(0, '#fff'); g.addColorStop(0.12, '#fffbe8'); g.addColorStop(0.2, 'rgba(255,240,200,0.35)'); g.addColorStop(1, 'rgba(255,240,200,0)');
-    x.fillStyle = g; x.fillRect(0, 0, w, w);
-  }),
-  blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
-}));
-sunSprite.scale.setScalar(9000);
-sunSprite.renderOrder = -1;
-sky.add(sunSprite);
-const earth = new THREE.Mesh(
-  new THREE.SphereGeometry(1000, 48, 32),
-  new THREE.MeshLambertMaterial({
-    map: canvasTex(512, 256, (x, w, h) => {
-      x.fillStyle = '#1d4f91'; x.fillRect(0, 0, w, h);
-      let s = 7;
-      const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-      x.fillStyle = '#5b7f3a';
-      for (let i = 0; i < 26; i++) { x.beginPath(); x.ellipse(rnd() * w, h * 0.2 + rnd() * h * 0.6, 20 + rnd() * 50, 12 + rnd() * 30, rnd() * 3, 0, 7); x.fill(); }
-      x.fillStyle = 'rgba(255,255,255,0.75)';
-      for (let i = 0; i < 60; i++) { x.beginPath(); x.ellipse(rnd() * w, rnd() * h, 10 + rnd() * 40, 3 + rnd() * 8, rnd(), 0, 7); x.fill(); }
-      x.fillRect(0, 0, w, 14); x.fillRect(0, h - 14, w, 14);
-    }),
-    depthWrite: false, depthTest: false,
-  }),
-);
-earth.renderOrder = -1;
-sky.add(earth);
+const stars = makeStars(90000), sunDisc = makeSun(60000), earth = makeEarth(1500);
+sky.add(stars, sunDisc, earth);
 
 // ---------------- Terreno ----------------
 const TEX = 512; // metros (y píxeles) del mapa de limpieza alrededor del jugador
@@ -113,66 +86,13 @@ cleanTex.magFilter = THREE.LinearFilter;
 cleanTex.minFilter = THREE.LinearFilter;
 cleanTex.needsUpdate = true;
 
-const terrainMat = new THREE.ShaderMaterial({
-  uniforms: {
-    cleanTex: { value: cleanTex }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, camPos: { value: new THREE.Vector3() },
-    ringC: { value: new THREE.Vector3() }, ringR: { value: 0 }, time: { value: 0 },
-    siteC: { value: new THREE.Vector3() }, siteR: { value: 0 }, evC: { value: new THREE.Vector3() }, evR: { value: 0 },
-  },
-  vertexShader: /* glsl */ `
-    attribute float alb;
-    varying vec3 vPos; varying vec3 vN; varying float vAlb;
-    void main() {
-      vPos = position; vN = normal; vAlb = alb;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D cleanTex; uniform vec3 sunDir; uniform vec3 camPos; uniform vec3 ringC; uniform float ringR; uniform float time;
-    uniform vec3 siteC; uniform float siteR; uniform vec3 evC; uniform float evR;
-    varying vec3 vPos; varying vec3 vN; varying float vAlb;
-    void main() {
-      vec3 n = normalize(vN);
-      vec2 uv = vPos.xz / ${TEX.toFixed(1)} + 0.5;
-      float c = 0.0;
-      if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) c = smoothstep(0.2, 0.8, texture2D(cleanTex, uv).r);
-      vec3 dirty = vec3(0.068, 0.064, 0.06) * vAlb;
-      vec3 clean = vec3(0.30, 0.31, 0.34) * (0.8 + 0.2 * vAlb);
-      vec3 base = mix(dirty, clean, c);
-      vec3 toCam = camPos - vPos; float dist = length(toCam); vec3 v = toCam / dist;
-      float sl = max(dot(n, sunDir), 0.0);
-      float lamp = max(dot(n, v), 0.0) * clamp(1.0 - dist / 45.0, 0.0, 1.0);
-      vec3 col = base * (vec3(1.0, 0.97, 0.92) * sl * 2.2 + vec3(0.018, 0.022, 0.03) + vec3(0.5, 0.48, 0.42) * lamp);
-      col += c * pow(max(dot(reflect(-sunDir, n), v), 0.0), 30.0) * 0.35 * sl;
-      if (ringR > 0.0) {
-        float d = length(vPos.xz - ringC.xz);
-        float w = max(0.07, ringR * 0.025);
-        float ring = 1.0 - smoothstep(0.0, w, abs(d - ringR));
-        col = mix(col, vec3(1.0, 0.36, 0.05), ring * (0.55 + 0.25 * sin(time * 5.0)));
-      }
-      if (siteR > 0.0) {
-        // zona protegida de un sitio histórico: borde dorado y suelo sin tocar
-        float d = length(vPos.xz - siteC.xz);
-        float edge = 1.0 - smoothstep(0.0, 0.35, abs(d - siteR));
-        float dash = step(0.5, fract(atan(vPos.z - siteC.z, vPos.x - siteC.x) * 24.0));
-        col = mix(col, vec3(0.95, 0.76, 0.3), edge * (0.35 + 0.4 * dash));
-        // reflectores de la zona: luz cálida, se nota sobre todo de noche
-        float flood = 1.0 - smoothstep(siteR * 0.5, siteR * 1.5, d);
-        col += base * vec3(1.0, 0.94, 0.82) * 1.6 * flood * (1.0 - min(1.0, sl * 3.0));
-      }
-      if (evR > 0.0) {
-        float d = length(vPos.xz - evC.xz);
-        float edge = 1.0 - smoothstep(0.0, 1.2, abs(d - evR));
-        col = mix(col, vec3(1.0, 0.35, 0.08), edge * (0.5 + 0.3 * sin(time * 4.0)));
-        col += vec3(0.025, 0.007, 0.0) * (1.0 - smoothstep(evR - 2.0, evR, d));
-      }
-      gl_FragColor = vec4(col, 1.0);
-      #include <colorspace_fragment>
-    }`,
-});
+const ground = createGround(TEX, cleanTex);
+const terrainMat = ground.material;
 const terrainGeo = new THREE.BufferGeometry();
 terrainGeo.setIndex(new THREE.BufferAttribute(buildIndex(), 1));
 const terrain = new THREE.Mesh(terrainGeo, terrainMat);
 terrain.frustumCulled = false;
+terrain.castShadow = terrain.receiveShadow = true;
 terrain.visible = false;
 scene.add(terrain);
 
@@ -189,7 +109,7 @@ const worldAt = (d, h) => [d[0] * (R + h), d[1] * (R + h), d[2] * (R + h)];
 let worker = null, building = false, buildId = 0, buildOrigin = null;
 try {
   worker = new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' });
-  worker.onmessage = (e) => (e.data.type === 'terrain' ? applyTerrain(e.data) : e.data.big ? orbit.setMap(e.data) : drawBaseMap(e.data));
+  worker.onmessage = (e) => (e.data.type === 'terrain' ? applyTerrain(e.data) : (drawBaseMap(e.data), orbit.setMap(e.data)));
   worker.onerror = () => { worker = null; building = false; };
 } catch { worker = null; }
 
@@ -205,8 +125,14 @@ async function requestTerrain(origin) {
 
 function applyTerrain(d) {
   building = false;
+  const jump = !O || surfaceDist(O, d.origin) > 400;
+  const mv = O ? toLocal(worldAt(d.origin, 0)) : { x: 0, z: 0 };
   O = d.origin;
   OF = frame(O);
+  ground.shift(jump ? 0 : mv.x, jump ? 0 : mv.z, jump);
+  stars.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(toLocalVec([1, 0, 0]), toLocalVec([0, 1, 0]), toLocalVec([0, 0, 1])));
+  earth.quaternion.copy(stars.quaternion);
+  hud.clearScan(); S.scan = null;
   terrainGeo.setAttribute('position', new THREE.BufferAttribute(d.pos, 3));
   terrainGeo.setAttribute('normal', new THREE.BufferAttribute(d.nrm, 3));
   terrainGeo.setAttribute('alb', new THREE.BufferAttribute(d.alb, 1));
@@ -216,6 +142,7 @@ function applyTerrain(d) {
   requestSectors();
   refreshTexels(-TEX / 2, -TEX / 2, TEX / 2, TEX / 2);
   debris.rebuild(areaSectors());
+  rocks.rebuild(areaSectors(true));
   sites.refresh(S.pos);
   if (!S.started) { $('loading').textContent = 'Lista.'; }
 }
@@ -288,12 +215,13 @@ function onSectors(list) {
 }
 // Limpia (sin tocar zonas protegidas) y recoge la basura que había.
 // "by" es quién limpió: la basura vuela hacia esa persona.
-function applyClean(p, r, by = S.id) {
-  const { items } = cleanArea(sectors, p, r);
+function applyClean(p, r, by = S.id, magnet = 0) {
+  const { items } = cleanArea(sectors, p, r, magnet);
   if (!O) return items;
   const l = toLocal(worldAt(p, 0));
-  refreshTexels(l.x - r - 1, l.z - r - 1, l.x + r + 1, l.z + r + 1);
-  dust.burst(l, r);
+  const reach = r + magnet + 1;
+  refreshTexels(l.x - reach, l.z - reach, l.x + reach, l.z + reach);
+  dust.burst(toLocal(worldAt(p, terrainHeight(...p))), r);
   if (items.length) {
     const av = by === S.id ? me : S.others.get(by)?.av;
     const target = av ? () => av.position.clone().add(new THREE.Vector3(0, 1, 0)) : () => l.clone().add(new THREE.Vector3(0, 3, 0));
@@ -301,20 +229,12 @@ function applyClean(p, r, by = S.id) {
   }
   return items;
 }
-// Avisos de lo que recoges (agrupados para no llenar la pantalla)
-let pickup = { n: 0, v: 0, best: null, timer: 0 };
-function announcePickup(items) {
-  for (const it of items) {
-    const d = DEBRIS_BY_ID[it.type];
-    pickup.n++; pickup.v += d.value;
-    if (!pickup.best || d.value > pickup.best.value) pickup.best = d;
-  }
-  if (!pickup.timer && pickup.n)
-    pickup.timer = setTimeout(() => {
-      const { n, v, best } = pickup;
-      toast(n === 1 ? `+${fmt(v)} · ${best.name}` : `+${fmt(v)} · ${best.name} y ${n - 1} más`, 'gain');
-      pickup = { n: 0, v: 0, best: null, timer: 0 };
-    }, 350);
+// Lo que recogiste, con el valor que confirmó el servidor (ya con el combo)
+function announceGain(m) {
+  const best = m.items.map((i) => DEBRIS_BY_ID[i]).reduce((a, b) => (b.value > a.value ? b : a));
+  sound.pickup(best.value, m.combo);
+  hud.hitCombo(m.combo, m.mult);
+  toast(m.items.length === 1 ? `+${fmt(m.v)} · ${best.name}` : `+${fmt(m.v)} · ${best.name} y ${m.items.length - 1} más`, 'gain');
 }
 
 // ---------------- Polvo ----------------
@@ -327,7 +247,7 @@ const dust = (() => {
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     x.fillStyle = gr; x.fillRect(0, 0, w, w);
   });
-  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfd3da, size: 0.12, map: puff, transparent: true, opacity: 0.7, depthWrite: false }));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfd3da, size: 0.12, map: puff, transparent: true, opacity: 0.5, depthWrite: false }));
   pts.frustumCulled = false;
   scene.add(pts);
   let next = 0;
@@ -343,6 +263,15 @@ const dust = (() => {
         pos[i * 3] = c.x + Math.cos(a) * d; pos[i * 3 + 1] = c.y + 0.1; pos[i * 3 + 2] = c.z + Math.sin(a) * d;
         vel[i * 3] = (Math.random() - 0.5) * 0.8; vel[i * 3 + 1] = 0.5 + Math.random() * 1.5; vel[i * 3 + 2] = (Math.random() - 0.5) * 0.8;
         life[i] = 1 + Math.random();
+      }
+    },
+    // bocanada corta: pasos, saltos y propulsor
+    puff(c, k, v) {
+      for (let m = 0; m < k; m++) {
+        const i = next++ % n, a = Math.random() * 6.283;
+        pos[i * 3] = c.x + Math.cos(a) * 0.1; pos[i * 3 + 1] = c.y + 0.05; pos[i * 3 + 2] = c.z + Math.sin(a) * 0.1;
+        vel[i * 3] = Math.cos(a) * v * Math.random(); vel[i * 3 + 1] = (0.2 + Math.random() * 0.6) * v; vel[i * 3 + 2] = Math.sin(a) * v * Math.random();
+        life[i] = 0.5 + Math.random() * 0.8;
       }
     },
     update(dt, up) {
@@ -373,11 +302,12 @@ const me = makeAstronaut();
 scene.add(me);
 me.visible = false;
 
+const rocks = createRocks({ scene, toLocal, toLocalVec, worldAt });
 const debris = createDebris({ scene, sectors, toLocal, toLocalVec, worldAt });
 const sites = createSites({ scene, toLocal, toLocalVec, worldAt });
 const meteors = createMeteors({ scene, toLocal, toLocalVec, worldAt });
 const orbit = createOrbit({
-  renderer, labelsEl: $('orbitlabels'),
+  renderer, post, labelsEl: $('orbitlabels'),
   onWarp: (place) => { S.net.send({ t: 'warp', place }); setOrbit(false); },
 });
 
@@ -390,7 +320,7 @@ function makeLabel(text) {
 }
 function syncOthers(list) {
   const seen = new Set();
-  for (const [id, x, y, z, h, a, tool, name, emote] of list) {
+  for (const [id, x, y, z, h, a, tool, name, emote, suit] of list) {
     seen.add(id);
     let o = S.others.get(id);
     if (!o) {
@@ -401,6 +331,7 @@ function syncOthers(list) {
     o.target = [x, y, z]; o.h = h; o.a = a; o.emote = emote || '';
     if (o.label.textContent !== name) o.label.textContent = name;
     setAvatarTool(o.av, tool);
+    setSuit(o.av, suit);
   }
   for (const [id, o] of S.others)
     if (!seen.has(id)) { scene.remove(o.av); o.label.remove(); S.others.delete(id); }
@@ -412,7 +343,10 @@ const typing = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagNam
 addEventListener('keydown', (e) => {
   if (typing()) return;
   keys.add(e.code);
-  if (e.code === 'Space' && S.alt <= 0.01 && !S.orbit) { S.vy = 2.6; e.preventDefault(); }
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) jump(); }
+  if (e.repeat) return;
+  if (e.code === 'KeyQ') scan();
+  if (e.code === 'KeyM') toggleSound();
   if (e.code === 'KeyE') toggleClean();
   if (e.code === 'KeyT') openShop();
   if (e.code === 'KeyV') setView(!S.fp);
@@ -462,10 +396,7 @@ function setView(fp) {
   else { S.dist = Math.max(S.dist, toolCamDist(S.me?.tool)); if (locked()) document.exitPointerLock(); }
   me.userData.hips.visible = !fp;
   document.body.classList.toggle('fp', fp);
-  $('bview').innerHTML = `Vista<span class="long">: ${fp ? '1.ª' : '3.ª'} persona</span>`;
-  $('hint').textContent = fp
-    ? 'WASD para moverte · clic para mirar con el ratón (Esc lo suelta) · V o rueda para volver · G gestos · O órbita'
-    : 'WASD para moverte · arrastra para girar la cámara · rueda para alejarte · V primera persona · G gestos · O órbita';
+  $('bview').classList.toggle('on', fp);
 }
 $('bview').addEventListener('click', () => setView(!S.fp));
 
@@ -491,7 +422,7 @@ function stopEmote() {
 }
 
 // ---------------- Vista orbital ----------------
-let bigMapAsked = false, orbitPoll = 0;
+let orbitPoll = 0;
 function setOrbit(on) {
   if (on === S.orbit || (on && !S.pos)) return;
   $('fade').classList.add('on');
@@ -505,11 +436,6 @@ function setOrbit(on) {
       S.net.send({ t: 'orbit' });
       clearInterval(orbitPoll);
       orbitPoll = setInterval(() => S.net.send({ t: 'orbit' }), 5000);
-      if (!bigMapAsked) {
-        bigMapAsked = true;
-        if (worker) worker.postMessage({ type: 'map', W: 1024, H: 512, minScale: 6000, big: true });
-        else import('./terrain-build.js').then((m) => orbit.setMap(m.buildMap(1024, 512, 6000)));
-      }
     } else { orbit.close(); clearInterval(orbitPoll); }
     $('fade').classList.remove('on');
   }, 260);
@@ -530,12 +456,41 @@ function moveJoy(e) {
   joy.x = x; joy.y = y;
   $('knob').style.transform = `translate(${x * 35}px, ${y * 35}px)`;
 }
-$('bjump').addEventListener('click', () => { if (S.alt <= 0.01) S.vy = 2.6; });
+$('bjump').addEventListener('pointerdown', (e) => { $('bjump').setPointerCapture(e.pointerId); keys.add('Space'); jump(); });
+for (const ev of ['pointerup', 'pointercancel']) $('bjump').addEventListener(ev, () => keys.delete('Space'));
+function jump() {
+  if (S.alt > 0.01 || S.orbit || !S.started) return;
+  S.vy = 2.6;
+  sound.jump();
+}
+
+// Escáner: una onda que revela la basura valiosa cercana durante unos segundos
+const SCAN_R = 160, SCAN_CD = 12000;
+function scan() {
+  const now = performance.now();
+  if (!S.started || S.orbit || !O || now < S.scanReady) return;
+  S.scanReady = now + SCAN_CD;
+  const c = toLocal(worldAt(S.pos, terrainHeight(...S.pos)));
+  S.scan = { t: 0, d: [...S.pos] };
+  const list = debris.valuable(c, SCAN_R, 50).sort((a, b) => b.v - a.v).slice(0, 24);
+  hud.showScan(list, c);
+  sound.scan();
+  if (!list.length) toast('No hay basura valiosa cerca. Prueba en otra zona.');
+  $('bscan').disabled = true;
+  setTimeout(() => { $('bscan').disabled = false; }, SCAN_CD);
+}
+$('bscan').addEventListener('click', scan);
+$('contracts').addEventListener('click', () => $('contracts').classList.toggle('open'));
+// que Espacio salte y no vuelva a pulsar el último botón
+$('bar').addEventListener('click', () => document.activeElement?.blur());
+function toggleSound() { $('bsound').classList.toggle('on', sound.toggle()); }
+$('bsound').classList.toggle('on', sound.on);
+$('bsound').addEventListener('click', toggleSound);
 
 function toggleClean() {
   S.cleaning = !S.cleaning;
   $('bclean').classList.toggle('on', S.cleaning);
-  $('bclean').innerHTML = `Limpiar<span class="long">: ${S.cleaning ? 'sí' : 'no'}</span>`;
+  sound.click();
 }
 $('bclean').addEventListener('click', toggleClean);
 
@@ -553,28 +508,55 @@ for (const m of document.querySelectorAll('.modal')) m.addEventListener('click',
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function releaseMouse() { if (document.pointerLockElement) document.exitPointerLock(); }
-function openShop() { releaseMouse(); renderShop(); $('shop').classList.add('open'); }
+let tab = 'tools', topList = null;
+for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { tab = b.dataset.tab; sound.click(); if (tab === 'top') S.net.send({ t: 'top' }); renderShop(); });
+function openShop() { releaseMouse(); S.net?.send({ t: 'top' }); renderShop(); $('shop').classList.add('open'); }
 $('bshop').addEventListener('click', openShop);
+const RANK_NAME = (i) => RANKS[i][1];
+const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+const HELP = [['WASD o flechas', 'Caminar. Con Mayús corres.'], ['Espacio', 'Saltar. Mantenlo pulsado para volar con el propulsor.'], ['Q', 'Escáner: marca la basura de más valor a 160 m.'],
+  ['E', 'Encender o apagar la limpieza.'], ['V', 'Primera o tercera persona.'], ['O', 'Vista orbital, para ver y viajar por toda la Luna.'], ['G o 1 a 7', 'Gestos y bailes.'], ['T', 'Base: herramientas, mejoras, trajes y ranking.'], ['M', 'Sonido.'],
+  ['Combo', 'Recoge basura sin parar más de 7 segundos: cada 4 objetos el multiplicador sube, hasta ×3.'], ['Contratos', 'Siempre hay tres. Al cumplir uno llega otro; con ↻ lo cambias.'], ['Rango', 'Todo lo que ganas suma experiencia. Subir de rango desbloquea trajes.']];
 function renderShop() {
   if (!S.me) return;
-  const rows = TOOL_ORDER.map((id) => {
-    const t = S.tools[id];
-    const owned = S.me.tools.includes(id), cur = S.me.tool === id;
-    const area = 2 * t.radius * t.speed;
-    const btn = cur ? '<button disabled>En uso</button>'
-      : owned ? `<button data-equip="${id}">Usar</button>`
-      : t.usd ? `<button class="primary" data-pay="${id}">US$ ${t.usd.toFixed(2)}</button>`
-      : `<button class="primary" data-buy="${id}" ${S.me.credits < t.price ? 'disabled' : ''}>${fmt(t.price)} créditos</button>`;
-    return `<div class="item ${cur ? 'cur' : ''}"><h3>${esc(t.name)}</h3><div class="act">${btn}</div>
-      <p>${esc(t.desc)} Radio ${fmt(t.radius, t.radius % 1 ? 1 : 0)} m · ${t.speed} m/s · hasta ${fmt(area)} m²/s</p></div>`;
-  });
-  for (const [id, p] of Object.entries(S.packs))
-    rows.push(`<div class="item"><h3>${esc(p.name)}</h3><div class="act"><button class="primary" data-pay="${id}">US$ ${p.usd.toFixed(2)}</button></div><p>Para comprar herramientas sin esperar.</p></div>`);
+  for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', b.dataset.tab === tab);
+  let rows = [];
+  if (tab === 'tools') {
+    rows = TOOL_ORDER.map((id) => {
+      const t = S.tools[id], st = statsFor(t, S.me.up);
+      const owned = S.me.tools.includes(id), cur = S.me.tool === id;
+      const btn = cur ? '<button disabled>En uso</button>'
+        : owned ? `<button data-equip="${id}">Usar</button>`
+        : t.usd ? `<button class="primary" data-pay="${id}">US$ ${t.usd.toFixed(2)}</button>`
+        : `<button class="primary" data-buy="${id}" ${S.me.credits < t.price ? 'disabled' : ''}>${fmt(t.price)} créditos</button>`;
+      return `<div class="item ${cur ? 'cur' : ''}"><h3>${esc(t.name)}</h3><div class="act">${btn}</div>
+        <p>${esc(t.desc)} Contigo: radio ${fmt(st.radius, 1)} m · ${fmt(st.speed, 1)} m/s · hasta ${fmt(2 * st.radius * st.speed)} m²/s</p></div>`;
+    });
+    for (const [id, p] of Object.entries(S.packs))
+      rows.push(`<div class="item"><h3>${esc(p.name)}</h3><div class="act"><button class="primary" data-pay="${id}">US$ ${p.usd.toFixed(2)}</button></div><p>Para comprar herramientas sin esperar.</p></div>`);
+  } else if (tab === 'up') {
+    rows = Object.entries(UPGRADES).map(([id, u]) => {
+      const l = S.me.up[id] || 0, cost = upgradeCost(id, l);
+      const btn = l >= u.max ? '<button disabled>Al máximo</button>' : `<button class="primary" data-up="${id}" ${S.me.credits < cost ? 'disabled' : ''}>${fmt(cost)} créditos</button>`;
+      return `<div class="item"><h3>${u.name}</h3><div class="act">${btn}</div><p>${u.desc}<span class="lvl">${Array.from({ length: u.max }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('')}</span></p></div>`;
+    });
+  } else if (tab === 'suits') {
+    const r = rankOf(S.me.xp).i;
+    rows = Object.entries(SUITS).map(([id, u]) => {
+      const cur = S.me.suit === id;
+      const btn = cur ? '<button disabled>Puesto</button>' : u.rank > r ? '<button disabled>Bloqueado</button>' : `<button data-suit="${id}">Ponérmelo</button>`;
+      return `<div class="item ${cur ? 'cur' : ''}"><h3><span class="sw">${u.c.map((c) => `<i style="background:${hex(c)}"></i>`).join('')}</span>${u.name}</h3><div class="act">${btn}</div><p>${u.rank ? `Se desbloquea con el rango ${RANK_NAME(u.rank)}.` : 'El traje de toda la cuadrilla.'}</p></div>`;
+    });
+  } else if (tab === 'top') {
+    rows = !topList ? ['<p class="muted">Cargando…</p>'] : topList.length ? topList.map(([n, c, r], i) => `<div class="rowtop ${n === S.me.name ? 'mine' : ''}"><b>${i + 1}</b><span>${esc(n)} <small class="muted">${esc(r)}</small></span><span>${fmt(c * CELL_AREA)} m²</span></div>`) : ['<p class="muted">Nadie ha limpiado todavía.</p>'];
+  } else rows = [`<dl class="help">${HELP.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`];
   $('items').innerHTML = rows.join('');
 }
 $('items').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.up) S.net.send({ t: 'upgrade', id: b.dataset.up });
+  if (b.dataset.suit) S.net.send({ t: 'suit', id: b.dataset.suit });
   if (b.dataset.equip) S.net.send({ t: 'equip', tool: b.dataset.equip });
   if (b.dataset.buy) S.net.send({ t: 'buy', item: b.dataset.buy });
   if (b.dataset.pay) S.net.send({ t: 'checkout', item: b.dataset.pay });
@@ -635,18 +617,17 @@ function drawMap(t) {
 function updateHud() {
   const st = S.stats;
   if (st) {
-    const pct = (st.cleaned / st.total) * 100;
-    $('pct').textContent = (pct === 0 ? '0' : pct < 1e-6 ? pct.toExponential(2).replace('.', ',') : fmt(pct, 9)) + ' %';
-    $('m2').textContent = `${fmt(st.cleaned * CELL_AREA)} m² limpios de ${fmt(SURFACE_M2 / 1e6)} km²`;
+    const m2 = st.cleaned * CELL_AREA, pct = (m2 / SURFACE_M2) * 100;
+    $('pct').textContent = m2 < 1e6 ? `${fmt(m2)} m²` : `${fmt(m2 / 1e6, 2)} km²`;
+    $('m2').textContent = pct < 1e-9 ? `Faltan ${fmt(SURFACE_M2 / 1e6)} km²` : `${fmt(pct, 9)} % de ${fmt(SURFACE_M2 / 1e6)} km²`;
     $('netmode').textContent = S.net.mode === 'online' ? `En línea · ${st.online} ${st.online === 1 ? 'astronauta' : 'astronautas'}` : 'Sin servidor: juegas solo';
   }
   if (S.me) {
     $('credits').textContent = fmt(S.me.credits);
     const t = S.tools[S.me.tool];
     $('toolname').textContent = t.name;
-    const area = 2 * t.radius * t.speed;
-    const years = SURFACE_M2 / area / 31557600;
-    $('rate').textContent = `Limpias hasta ${fmt(area)} m²/s. A ese ritmo, sin parar, acabarías la Luna en ${fmt(years)} años.`;
+    hud.renderRank(S.me.xp);
+    hud.renderContracts(S.me.contracts, (id) => S.net.send({ t: 'swap', id }));
   }
   if (S.pos) {
     const [lat, lon] = dirToLatLon(S.pos);
@@ -688,6 +669,8 @@ function onMsg(m) {
       try { localStorage.setItem('luna-token', m.token); } catch {}
       requestTerrain(S.pos);
       me.visible = true;
+      S.st = statsFor(S.tools[S.me.tool], S.me.up);
+      setSuit(me, S.me.suit); setViewSuit(S.me.suit);
       setAvatarTool(me, S.me.tool);
       setViewTool(S.me.tool);
       S.dist = toolCamDist(S.me.tool);
@@ -695,9 +678,9 @@ function onMsg(m) {
     case 'you': {
       const toolChanged = S.me && S.me.tool !== m.tool;
       S.me = m;
-      // las ganancias por limpiar ya se anuncian al recoger; aquí solo las grandes
-      if (lastCredits !== null && m.credits - lastCredits >= 1500) toast(`+${fmt(m.credits - lastCredits)}`, 'gain');
       lastCredits = m.credits;
+      S.st = statsFor(S.tools[m.tool], m.up);
+      setSuit(me, m.suit); setViewSuit(m.suit);
       setAvatarTool(me, m.tool);
       setViewTool(m.tool);
       if (toolChanged) S.dist = toolCamDist(m.tool);
@@ -710,13 +693,19 @@ function onMsg(m) {
       break;
     case 'players': syncOthers(m.list); break;
     case 'sectors': onSectors(m.list); break;
-    case 'clean': applyClean(m.p, m.r, m.by); break;
+    case 'clean': applyClean(m.p, m.r, m.by, m.m || 0); break;
+    case 'gain': announceGain(m); break;
+    case 'bought': sound.buy(); toast(m.text); break;
+    case 'contract': sound.contract(); hud.flash('Contrato cumplido', `${m.text} · +${fmt(m.reward)} créditos`); break;
+    case 'rank': sound.rank(); hud.flash(m.name, m.suit ? `Subiste de rango. Nuevo traje: ${m.suit}` : 'Subiste de rango', 'rank'); break;
+    case 'top': topList = m.list; if (tab === 'top' && $('shop').classList.contains('open')) renderShop(); break;
     case 'event':
       setEvent(m);
+      sound.alarm();
       toast('¡Lluvia de meteoritos cerca! Limpiar dentro vale el doble.');
       break;
     case 'eventEnd': setEvent(null); toast('La lluvia de meteoritos terminó.'); break;
-    case 'meteor': if (O) meteors.meteor(m.p, m.ms); break;
+    case 'meteor': if (O) { meteors.meteor(m.p, m.ms); sound.whistle(surfaceDist(S.pos, m.p), m.ms / 1000); } break;
     case 'impact': {
       dirtyArea(sectors, m.p, m.r);
       meteors.addFrags(m.frags);
@@ -725,6 +714,8 @@ function onMsg(m) {
       refreshTexels(l.x - m.r - 1, l.z - m.r - 1, l.x + m.r + 1, l.z + m.r + 1);
       debris.rebuild(areaSectors());
       dust.burst(l, m.r * 2);
+      ground.scorch(l.x, l.z, m.r);
+      sound.impact(surfaceDist(S.pos, m.p));
       const d = S.pos ? surfaceDist(S.pos, m.p) : 1e9;
       if (d < 150) meteors.camShake.v = Math.min(1, meteors.camShake.v + (1 - d / 150) * 0.8);
       break;
@@ -733,6 +724,7 @@ function onMsg(m) {
       const mine = m.by === S.id;
       const av = mine ? me : S.others.get(m.by)?.av;
       meteors.removeFrag(m.id, av ? () => av.position.clone().add(new THREE.Vector3(0, 1.2, 0)) : null);
+      if (mine) sound.frag();
       if (mine) toast(`+${fmt(m.v)} · Fragmento de meteorito`, 'gain');
       break;
     }
@@ -741,8 +733,8 @@ function onMsg(m) {
       $('obins').textContent = fmt(orbit.bins);
       break;
     case 'correct': S.pos = m.p; break;
-    case 'warp': S.pos = m.p; S.alt = 0; S.vy = 0; S.lastCleanPos = null; stopEmote(); requestTerrain(S.pos); toast('¡Llegaste!'); break;
-    case 'notice': toast(m.text); break;
+    case 'warp': S.pos = m.p; S.alt = 0; S.vy = 0; S.lastCleanPos = null; stopEmote(); sound.warp(); requestTerrain(S.pos); toast('¡Llegaste!'); break;
+    case 'notice': sound.radio(); toast(m.text); break;
     case 'checkout':
       if (m.mode === 'stripe' && m.url) location.href = m.url;
       else if (m.mode === 'demo') {
@@ -795,12 +787,15 @@ function step() {
   }
   if (l > 0.05) {
     if (l > 1) { fwd /= l; side /= l; }
-    const tool = S.tools[S.me.tool];
-    const sp = tool.speed * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1.6 : 1);
+    const sp = S.st.speed * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1.6 : 1) * (S.alt > 0.5 ? 1.25 : 1);
     const d = sp * dt;
     const ce = Math.sin(S.yaw), cn = Math.cos(S.yaw);
     const de = (ce * fwd + cn * side) * d, dn = (cn * fwd - ce * side) * d;
     S.pos = offsetDir(S.pos, de, dn, fr);
+    if (S.me.tool === 'escoba' || S.me.tool === 'aspiradora') {
+      const l0 = toLocal(worldAt(S.pos, 0)), ps = rocks.push(l0.x, l0.z, S.alt);
+      if (ps) S.pos = offsetDir(S.pos, ps[0], -ps[1], frame(S.pos));
+    }
     S.walked += d;
     mySpeed = d / dt;
     const target = Math.atan2(de, dn);
@@ -808,23 +803,35 @@ function step() {
     S.heading += diff * Math.min(1, dt * 10);
     if (S.fp) S.heading = S.yaw;
   }
+  // Salto y propulsor
+  const thrust = S.started && !typing() && keys.has('Space') && S.alt > 0.15 && S.fuel > 0;
+  S.jet += ((thrust ? 1 : 0) - S.jet) * Math.min(1, dt * 12);
+  if (thrust) {
+    S.fuel = Math.max(0, S.fuel - dt / S.st.fuel);
+    if (S.alt < 30) S.vy = Math.min(5, S.vy + 7.5 * dt); else S.vy = Math.min(0, S.vy);
+    if (S.alt < 6 && Math.random() < dt * 40) dust.puff(toLocal(worldAt(S.pos, terrainHeight(...S.pos))), 3, 3);
+  }
+  me.userData.thrust = thrust;
   if (S.alt > 0 || S.vy > 0) {
     S.vy -= GRAVITY * dt;
     S.alt = Math.max(0, S.alt + S.vy * dt);
-    if (S.alt === 0) S.vy = 0;
-  }
+    if (S.alt === 0) {
+      if (S.vy < -1.5) { sound.land(); dust.puff(toLocal(worldAt(S.pos, terrainHeight(...S.pos))), 24, Math.min(2.5, -S.vy * 0.5)); }
+      S.vy = 0;
+    }
+  } else S.fuel = Math.min(1, S.fuel + dt / 1.6);
 
   // Nuevo terreno si nos alejamos del origen
   if (!building && surfaceDist(S.pos, O) > 40 && (!buildOrigin || surfaceDist(S.pos, buildOrigin) > 20)) requestTerrain(S.pos);
 
   // Limpiar
-  const tool = S.tools[S.me.tool];
+  const tool = S.st;
   const now = performance.now();
-  if (S.started && S.cleaning) {
+  if (S.started && S.cleaning && S.alt < 1.2) {
     const moved = S.lastCleanPos ? surfaceDist(S.pos, S.lastCleanPos) : Infinity;
     if (moved >= Math.max(0.4, tool.radius * 0.45) && now - S.lastCleanT > 70) {
       S.lastCleanPos = S.pos; S.lastCleanT = now;
-      announcePickup(applyClean(S.pos, tool.radius));
+      applyClean(S.pos, tool.radius, S.id, tool.magnet);
       S.net.send({ t: 'clean', p: S.pos });
     }
   }
@@ -835,6 +842,7 @@ function step() {
 
   // Avatares
   placeAvatar(me, S.pos, S.alt, S.heading);
+  leaveTracks(me, S, S.heading, S.me.tool, S.alt, mySpeed * dt, true);
   animateAvatar(me, mySpeed, S.alt, S.cleaning, dt, t, S.emote);
   if (me.userData.toolObj) me.userData.toolObj.visible = !S.fp || me.userData.tool !== 'aspiradora';
   for (const o of S.others.values()) {
@@ -842,11 +850,13 @@ function step() {
     const prev = o.pos;
     o.pos = normalize([o.pos[0] + (o.target[0] - o.pos[0]) * k, o.pos[1] + (o.target[1] - o.pos[1]) * k, o.pos[2] + (o.target[2] - o.pos[2]) * k]);
     placeAvatar(o.av, o.pos, o.a, o.h);
+    o.av.userData.thrust = o.a > 1.6;
+    leaveTracks(o.av, o, o.h, o.av.userData.tool, o.a, surfaceDist(prev, o.pos), false);
     animateAvatar(o.av, dt > 0 ? surfaceDist(prev, o.pos) / dt : 0, o.a, true, dt, t, o.emote);
   }
 
   // Cámara
-  const ground = terrainHeight(S.pos[0], S.pos[1], S.pos[2]);
+  const gh = terrainHeight(S.pos[0], S.pos[1], S.pos[2]);
   const ce = Math.sin(S.yaw), cn = Math.cos(S.yaw);
   const fwdW = [0, 1, 2].map((i) => fr.n[i] * cn + fr.e[i] * ce);
   let camL;
@@ -854,23 +864,31 @@ function step() {
   if (S.fp) {
     // primera persona: los ojos dentro del casco
     const eyeH = me.userData.hips.position.y + 0.9;
-    const eye = worldAt(S.pos, ground + S.alt + eyeH);
+    const eye = worldAt(S.pos, gh + S.alt + eyeH);
     const cp = Math.cos(S.fpPitch), sp = Math.sin(S.fpPitch);
     camL = toLocal(eye);
     camera.position.copy(camL);
     camera.lookAt(camL.clone().add(toLocalVec([0, 1, 2].map((i) => fwdW[i] * cp - fr.u[i] * sp))));
   } else {
     // tercera persona: detrás y por encima
-    const pw = worldAt(S.pos, ground + S.alt);
+    const pw = worldAt(S.pos, gh + S.alt);
     const cp = Math.cos(S.pitch), sp = Math.sin(S.pitch);
     const off = [0, 1, 2].map((i) => (-fwdW[i] * cp + fr.u[i] * sp) * S.dist + fr.u[i] * 1.6);
     let cw = [pw[0] + off[0], pw[1] + off[1], pw[2] + off[2]];
     const cr = Math.hypot(...cw), cd = [cw[0] / cr, cw[1] / cr, cw[2] / cr];
     const minR = R + terrainHeight(cd[0], cd[1], cd[2]) + 0.6;
     if (cr < minR) cw = cw.map((v) => (v * minR) / cr);
+    // si una loma tapa al astronauta, la cámara sube lo justo para verlo
+    let need = 0;
+    for (const f of [0.25, 0.45, 0.65, 0.85]) {
+      const q = [0, 1, 2].map((i) => pw[i] + fr.u[i] * 0.5 + (cw[i] - pw[i] - fr.u[i] * 0.5) * f), qr = Math.hypot(...q);
+      need = Math.max(need, (R + terrainHeight(q[0] / qr, q[1] / qr, q[2] / qr) + 0.25 - qr) / f);
+    }
+    S.camUp = (S.camUp || 0) + (need - (S.camUp || 0)) * Math.min(1, dt * 5);
+    cw = cw.map((v, i) => v + fr.u[i] * S.camUp);
     camL = toLocal(cw);
     camera.position.copy(camL);
-    camera.lookAt(toLocal(worldAt(S.pos, ground + S.alt + 1.4)));
+    camera.lookAt(toLocal(worldAt(S.pos, gh + S.alt + 1.4)));
   }
   // temblor por impactos cercanos
   const shake = meteors.camShake.v;
@@ -882,14 +900,46 @@ function step() {
 
   // Sol y Tierra
   const sd = toLocalVec(sunDir()).normalize();
-  sun.position.copy(sd);
-  sunSprite.position.copy(sd).multiplyScalar(60000);
+  const day = THREE.MathUtils.smoothstep(sd.y, -0.02, 0.08);
+  sunDisc.position.copy(sd).multiplyScalar(60000);
+  sunDisc.visible = sd.y > -0.12;
   earth.position.copy(toLocalVec([1, 0, 0]).normalize().multiplyScalar(50000));
+  earth.userData.sun.copy(sd);
+  // las sombras cubren lo que se ve alrededor del jugador, según el zoom
+  const ext = S.fp ? 34 : Math.min(190, Math.max(34, S.dist * 1.9));
+  if (Math.abs(ext - shadowExt) > shadowExt * 0.08) {
+    shadowExt = ext;
+    const c = sun.shadow.camera;
+    c.left = c.bottom = -ext; c.right = c.top = ext;
+    c.updateProjectionMatrix();
+    sun.shadow.normalBias = ext * 0.0016;
+  }
+  const g = toLocal(worldAt(S.pos, gh)), snap = ext / 16;
+  sun.target.position.set(Math.round(g.x / snap) * snap, Math.round(g.y / snap) * snap, Math.round(g.z / snap) * snap);
+  sun.position.copy(sun.target.position).addScaledVector(sd, 450);
+  sun.intensity = 4.2 * day;
+  ambient.intensity = 0.1 + 0.16 * (1 - day);
+  scene.environmentIntensity = 0.16 + 0.55 * day;
   const U = terrainMat.uniforms;
+  ground.follow(g.x, g.z);
+  ground.cool(dt);
   U.sunDir.value.copy(sd);
   U.camPos.value.copy(camL);
-  U.ringC.value.copy(toLocal(worldAt(S.pos, ground)));
-  U.ringR.value = S.cleaning ? tool.radius : 0;
+  U.ringC.value.copy(toLocal(worldAt(S.pos, gh)));
+  U.ringR.value = S.cleaning && S.alt < 1.2 ? tool.radius : 0;
+  if (S.scan) {
+    const q = S.scan;
+    q.t += dt;
+    U.scanC.value.copy(toLocal(worldAt(q.d, 0)));
+    U.scanR.value = Math.min(SCAN_R, q.t * 90);
+    U.scanA.value = Math.max(0, 1 - q.t / 2.2);
+    hud.placeScan(camera, q.t * 90, me.position);
+    if (q.t > 9) { S.scan = null; hud.clearScan(); U.scanA.value = 0; }
+  }
+  if (S.started) hud.updateCompass(S.pos, S.yaw, { event: meteors.event, others: S.others, contracts: S.me.contracts });
+  hud.tickCombo();
+  hud.setFuel(S.fuel);
+  sound.frame(S.me.tool, S.cleaning && S.alt < 1.2 ? Math.min(1, mySpeed / 3) : 0, S.jet, t);
   U.time.value = t;
   const ns = nearestSite(S.pos, 600);
   U.siteR.value = ns ? PROTECT_R : 0;
@@ -903,6 +953,7 @@ function step() {
   debris.update(dt, upL);
   meteors.update(dt, t, camL);
   sites.update(S.pos);
+  sites.setDay(day);
 
   // Etiquetas de nombres
   const v = new THREE.Vector3();
@@ -913,15 +964,49 @@ function step() {
     if (vis) o.label.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
   }
 
-  renderer.clear();
-  renderer.render(scene, camera);
   if (S.fp) {
-    const sd = sunDir();
-    const light = Math.max(0, Math.min(1, (sd[0] * S.pos[0] + sd[1] * S.pos[1] + sd[2] * S.pos[2]) * 4 + 0.2));
+    const light = Math.max(0, Math.min(1, sd.y * 4 + 0.2));
     updateViewmodel(dt, t, me.userData.phase, Math.min(1, me.userData.speed / 3), S.cleaning, light, camera.aspect);
-    renderer.clearDepth();
-    renderer.render(vmScene, vmCamera);
   }
+  post.render(() => {
+    renderer.render(scene, camera);
+    if (S.fp) { renderer.clearDepth(); renderer.render(vmScene, vmCamera); }
+  }, t);
+  autoQuality(dt);
+}
+
+// Pisadas, rodadas, sonido y polvo de los pasos
+const footL = new THREE.Vector3();
+function leaveTracks(av, o, h, toolId, alt, moved, mine) {
+  if (alt > 0.05 || moved <= 0 || moved > 5) return;
+  const rover = toolId === 'barredora', gap = rover ? 0.3 : 0.62;
+  o.stepAcc = (o.stepAcc || 0) + moved;
+  if (o.stepAcc < gap) return;
+  o.stepAcc %= gap;
+  o.foot = -(o.foot || 1);
+  if (rover) {
+    for (const x of [-0.75, 0.75]) { footL.set(x, 0, 0).applyQuaternion(av.quaternion).add(av.position); ground.treadmark(footL.x, footL.z, h); }
+    return;
+  }
+  footL.set(o.foot * 0.14, 0, 0.1).applyQuaternion(av.quaternion).add(av.position);
+  ground.footprint(footL.x, footL.z, h);
+  dust.puff(footL, 2, 0.7);
+  if (mine) sound.step();
+}
+
+// Si el equipo no da para más, se baja la calidad por pasos
+let qT = 0, qN = 0, qLevel = 0;
+function autoQuality(dt) {
+  if (document.hidden || dt >= 0.1 && qN === 0) return;
+  qT += dt; qN++;
+  if (qT < 4) return;
+  const fps = qN / qT;
+  qT = qN = 0;
+  if (fps > 34 || qLevel >= 3) return;
+  qLevel++;
+  if (qLevel === 1) { renderer.setPixelRatio(1); resize(); }
+  if (qLevel === 2) { post.setSamples(0); sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  if (qLevel === 3) { renderer.setPixelRatio(0.7); resize(); }
 }
 
 let hudT = 0;
@@ -932,11 +1017,12 @@ $('startform').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = $('name').value.trim() || 'Astronauta';
   try { localStorage.setItem('luna-name', name); } catch {}
+  sound.init();
   S.net?.send({ t: 'name', name });
   S.started = true;
   $('start').classList.remove('open');
   canvas.focus();
-  toast('Camina para limpiar. El anillo naranja es tu herramienta.');
+  hud.flash('A limpiar', 'Camina sobre la basura para recogerla. Mantén Espacio para volar y pulsa Q para escanear.');
 });
 window.claude?.hot?.snapshot?.(() => ({ name: $('name').value }));
 
@@ -945,8 +1031,8 @@ window.claude?.hot?.snapshot?.(() => ({ name: $('name').value }));
   $('dot').className = S.net.mode === 'online' ? 'on' : 'off';
   S.net.onClose(() => { $('dot').className = 'off'; $('netmode').textContent = 'Desconectado. Recarga la página.'; });
   S.net.send({ t: 'hello', token, name: $('name').value });
-  if (worker) worker.postMessage({ type: 'map' });
-  else import('./terrain-build.js').then((m) => drawBaseMap(m.buildMap()));
+  if (worker) worker.postMessage({ type: 'map', W: 1024, H: 512, minScale: 6000 });
+  else import('./terrain-build.js').then((m) => { const d = m.buildMap(1024, 512, 6000); drawBaseMap(d); orbit.setMap(d); });
   if (new URLSearchParams(location.search).get('pago') === 'ok') toast('Pago recibido. Tu compra llegará en unos segundos.');
   step();
 })();
