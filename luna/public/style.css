@@ -231,8 +231,8 @@ body.orbit #eventhud, body.orbit #joy, body.orbit #bjump, body.orbit #visor, bod
   #contracts .ct { font-size: 12px; }
   #clist { gap: 6px; }
   #combo { left: auto; right: 20px; transform: none; top: 200px; }
-  #siteinfo { top: auto; bottom: 156px; left: 140px; right: 12px; }
-  #eventhud { bottom: 290px; }
+  #siteinfo { top: auto; bottom: 280px; left: 140px; right: 12px; }
+  #eventhud { bottom: 410px; }
   #emotes { bottom: 80px; }
   .banner { padding: 10px 24px; } .banner b { font-size: 22px; }
   .tabs button { padding: 8px 5px; font-size: 13px; flex: none; }

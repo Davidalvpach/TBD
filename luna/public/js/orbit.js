@@ -180,7 +180,7 @@ export function createOrbit({ renderer, post, labelsEl, onWarp }) {
     place(meLabel, meMark.position, true);
     place(evLabel, evMark.position, !!event);
 
-    post.render(() => renderer.render(scene, camera), t);
+    post.render({ world: () => renderer.render(scene, camera), camera, t });
   }
 
   return { open, close, render, setMap, setBins, get active() { return active; }, get bins() { return binsTotal; } };

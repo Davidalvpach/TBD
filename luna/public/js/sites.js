@@ -313,6 +313,6 @@ export function createSites({ scene, toLocal, toLocalVec, worldAt }) {
   }
   // de día manda el Sol; de noche, los reflectores
   const setDay = (day) => { lamp.intensity = lit ? 520 - 460 * day : 0; };
-  return { update, setDay, refresh: (pos) => update(pos, true) };
+  return { lamp, update, setDay, refresh: (pos) => update(pos, true) };
 }
 

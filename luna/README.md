@@ -61,7 +61,14 @@ cambios siguen funcionando.
 
 Sombras del Sol, grano del regolito a tres escalas, huellas y rodadas (en un mapa de
 48 m alrededor del jugador), rocas fijas en cada sector, reflejos en metal y visores,
-marcas de impacto, Vía Láctea y resplandor en alto rango dinámico. Si el juego baja
+marcas de impacto, Vía Láctea y resplandor en alto rango dinámico. Además:
+
+- **Rugosidad**: mapa hecho con ruido, en el suelo y en todos los objetos.
+- **HDRI**: panorámica calculada para cada lugar, con el Sol y la Tierra en su sitio.
+- **Sombras suaves** (PCSS): nítidas junto al objeto, difusas al alejarse.
+- **Oclusión ambiental**, **luz volumétrica** en el polvo, **desenfoque de movimiento**
+  y **etalonaje de color**. El desenfoque y la luz avanzada se apagan en Base → Ayuda.
+ Si el juego baja
 de unos 34 cuadros por segundo, reduce la calidad por pasos. El sonido se genera por
 código, sin archivos.
 
@@ -105,8 +112,9 @@ sola en "modo sin conexión" con la misma lógica y guarda en el navegador.
 | `public/js/ground.js` | Material del suelo: relieve fino, huellas, zonas limpias, impactos |
 | `public/js/rocks.js` | Rocas del paisaje y su colisión |
 | `public/js/sky.js` | Estrellas, Vía Láctea, Sol y Tierra |
-| `public/js/post.js` | Resplandor y color final de la imagen |
-| `public/js/mats.js`, `util.js` | Materiales y utilidades compartidas |
+| `public/js/post.js` | Oclusión, luz volumétrica, desenfoque, resplandor y color final |
+| `public/js/shadows.js` | Sombras suaves |
+| `public/js/mats.js`, `util.js` | Materiales, rugosidad, HDRI y ruido |
 | `public/js/hud.js` | Brújula, contratos, combo, rango y marcas del escáner |
 | `public/js/audio.js` | Efectos y música ambiental |
 | `public/js/terrain-build.js` | Construye la malla del terreno (en un Web Worker) |

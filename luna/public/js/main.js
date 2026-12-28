@@ -19,7 +19,8 @@ import { createPost } from './post.js';
 import { createGround } from './ground.js';
 import { createRocks } from './rocks.js';
 import { makeStars, makeSun, makeEarth } from './sky.js';
-import { makeEnvironment } from './mats.js';
+import { makeHDRI } from './mats.js';
+import { installSoftShadows, SHADOW_DEPTH } from './shadows.js';
 import { canvasTex } from './util.js';
 import { sound } from './audio.js';
 import * as hud from './hud.js';
@@ -47,13 +48,22 @@ const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.autoClear = false;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = installSoftShadows() ? THREE.BasicShadowMap : THREE.PCFShadowMap;
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.2, 200000);
 const post = createPost(renderer);
-scene.environment = vmScene.environment = makeEnvironment(renderer);
+// Efectos que se pueden apagar desde la ayuda de la base
+const fx = { motion: !matchMedia('(prefers-reduced-motion: reduce)').matches, effects: true };
+try { Object.assign(fx, JSON.parse(localStorage.getItem('luna-efectos') || '{}')); } catch {}
+let hdri = null;
+function updateHDRI() {
+  const old = hdri;
+  hdri = makeHDRI(renderer, toLocalVec(sunDir()).normalize(), toLocalVec([1, 0, 0]).normalize());
+  scene.environment = vmScene.environment = hdri.texture;
+  old?.dispose();
+}
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -66,7 +76,7 @@ resize();
 const sun = new THREE.DirectionalLight(0xfff4e4, 4.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.near = 1; sun.shadow.camera.far = 900;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 1 + SHADOW_DEPTH;
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
 const ambient = new THREE.AmbientLight(0xaab4c0, 0.12);
 scene.add(sun, sun.target, ambient);
@@ -133,6 +143,8 @@ function applyTerrain(d) {
   stars.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(toLocalVec([1, 0, 0]), toLocalVec([0, 1, 0]), toLocalVec([0, 0, 1])));
   earth.quaternion.copy(stars.quaternion);
   hud.clearScan(); S.scan = null;
+  post.cut();
+  if (jump) updateHDRI();
   terrainGeo.setAttribute('position', new THREE.BufferAttribute(d.pos, 3));
   terrainGeo.setAttribute('normal', new THREE.BufferAttribute(d.nrm, 3));
   terrainGeo.setAttribute('alb', new THREE.BufferAttribute(d.alb, 1));
@@ -549,12 +561,18 @@ function renderShop() {
     });
   } else if (tab === 'top') {
     rows = !topList ? ['<p class="muted">Cargando…</p>'] : topList.length ? topList.map(([n, c, r], i) => `<div class="rowtop ${n === S.me.name ? 'mine' : ''}"><b>${i + 1}</b><span>${esc(n)} <small class="muted">${esc(r)}</small></span><span>${fmt(c * CELL_AREA)} m²</span></div>`) : ['<p class="muted">Nadie ha limpiado todavía.</p>'];
-  } else rows = [`<dl class="help">${HELP.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`];
+  } else rows = [`<dl class="help">${HELP.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`, ...[['motion', 'Desenfoque de movimiento', 'La imagen se difumina al girar rápido. Apágalo si te marea.'], ['effects', 'Luz avanzada', 'Oclusión ambiental y luz en el polvo. Apágala si el juego va lento.']]
+    .map(([id, n, d]) => `<div class="item"><h3>${n}</h3><div class="act"><button data-fx="${id}" aria-pressed="${fx[id]}">${fx[id] ? 'Encendido' : 'Apagado'}</button></div><p>${d}</p></div>`)];
   $('items').innerHTML = rows.join('');
 }
 $('items').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.fx) {
+    fx[b.dataset.fx] = !fx[b.dataset.fx];
+    try { localStorage.setItem('luna-efectos', JSON.stringify(fx)); } catch {}
+    renderShop();
+  }
   if (b.dataset.up) S.net.send({ t: 'upgrade', id: b.dataset.up });
   if (b.dataset.suit) S.net.send({ t: 'suit', id: b.dataset.suit });
   if (b.dataset.equip) S.net.send({ t: 'equip', tool: b.dataset.equip });
@@ -755,9 +773,10 @@ const toolCamDist = (id) => ({ escoba: 7, aspiradora: 8, barredora: 16, dron: 30
 
 // ---------------- Bucle ----------------
 let lastT = performance.now(), t = 0;
+const focusP = new THREE.Vector3();
 function step() {
   const nowT = performance.now();
-  const dt = Math.min(0.1, (nowT - lastT) / 1000);
+  const realDt = (nowT - lastT) / 1000, dt = Math.min(0.1, realDt);
   lastT = nowT;
   t += dt;
   requestAnimationFrame(step);
@@ -913,6 +932,7 @@ function step() {
     c.left = c.bottom = -ext; c.right = c.top = ext;
     c.updateProjectionMatrix();
     sun.shadow.normalBias = ext * 0.0016;
+    sun.shadow.radius = 1 / (2 * ext); // un metro, en el mapa de sombras
   }
   const g = toLocal(worldAt(S.pos, gh)), snap = ext / 16;
   sun.target.position.set(Math.round(g.x / snap) * snap, Math.round(g.y / snap) * snap, Math.round(g.z / snap) * snap);
@@ -968,11 +988,13 @@ function step() {
     const light = Math.max(0, Math.min(1, sd.y * 4 + 0.2));
     updateViewmodel(dt, t, me.userData.phase, Math.min(1, me.userData.speed / 3), S.cleaning, light, camera.aspect);
   }
-  post.render(() => {
-    renderer.render(scene, camera);
-    if (S.fp) { renderer.clearDepth(); renderer.render(vmScene, vmCamera); }
-  }, t);
-  autoQuality(dt);
+  post.render({
+    world: () => renderer.render(scene, camera),
+    hands: S.fp ? () => renderer.render(vmScene, vmCamera) : null,
+    camera, t, dt,
+    s: { ...fx, effects: fx.effects && qLevel < 3, sun, sunDir: sd, day, lamp: sites.lamp, floor: g, focus: focusP.copy(me.position).addScaledVector(upL, 1), focusR: { barredora: 3.2, dron: 2.2 }[S.me.tool] || 1.5 },
+  });
+  autoQuality(realDt);
 }
 
 // Pisadas, rodadas, sonido y polvo de los pasos
@@ -997,9 +1019,9 @@ function leaveTracks(av, o, h, toolId, alt, moved, mine) {
 // Si el equipo no da para más, se baja la calidad por pasos
 let qT = 0, qN = 0, qLevel = 0;
 function autoQuality(dt) {
-  if (document.hidden || dt >= 0.1 && qN === 0) return;
+  if (document.hidden || dt > 3) return;
   qT += dt; qN++;
-  if (qT < 4) return;
+  if (qT < 2.5 || qN < 4) return;
   const fps = qN / qT;
   qT = qN = 0;
   if (fps > 34 || qLevel >= 3) return;

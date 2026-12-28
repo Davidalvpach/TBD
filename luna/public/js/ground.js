@@ -33,7 +33,7 @@ function detailTexture() {
   const t = new THREE.DataTexture(px, S, S, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+  t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
   return t;
 }
 
@@ -48,7 +48,7 @@ export function createGround(TEX, cleanTex) {
   const uniforms = {
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
     cleanTex: { value: cleanTex }, detail: { value: detailTexture() }, trailTex: { value: trailTex }, trailOff: { value: new THREE.Vector2() },
-    nOff: { value: NOISE_M.map(() => new THREE.Vector2()) }, octaves: { value: 6 },
+    nOff: { value: NOISE_M.map(() => new THREE.Vector2()) }, octaves: { value: 6 }, scorchN: { value: 0 },
     off: { value: TILES.map(() => new THREE.Vector2()) },
     sunDir: v3(), camPos: v3(), myPos: v3(), ringC: v3(), ringR: { value: 0 }, time: { value: 0 },
     siteC: v3(), siteR: { value: 0 }, evC: v3(), evR: { value: 0 },
@@ -77,7 +77,7 @@ export function createGround(TEX, cleanTex) {
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
-      uniform sampler2D cleanTex, detail, trailTex; uniform vec2 off[3]; uniform vec2 nOff[2]; uniform int octaves; uniform vec2 trailOff;
+      uniform sampler2D cleanTex, detail, trailTex; uniform vec2 off[3]; uniform vec2 nOff[2]; uniform int octaves, scorchN; uniform vec2 trailOff;
       uniform vec3 sunDir, camPos, myPos, ringC, siteC, evC, scanC;
       uniform float ringR, time, siteR, evR, scanR, scanA;
       uniform vec4 scorch[10];
@@ -102,8 +102,10 @@ export function createGround(TEX, cleanTex) {
       }
       // Textura de detalle sin repetición visible: mezcla dos lecturas según un ruido
       vec4 grain(vec2 p, float m) {
-        vec4 a = texture2D(detail, p), b = texture2D(detail, -p.yx + vec2(0.37, 0.71));
-        return mix(a, vec4(1.004 - b.yx, b.zw), m);
+        vec2 gx = dFdx(p), gy = dFdy(p); // fuera de las ramas, donde sí están definidas
+        if (m <= 0.0) return textureGrad(detail, p, gx, gy);
+        vec4 b = textureGrad(detail, -p.yx + vec2(0.37, 0.71), -gx.yx, -gy.yx); b.xy = 1.004 - b.yx;
+        return m >= 1.0 ? b : mix(textureGrad(detail, p, gx, gy), b, m);
       }
       void main() {
         vec3 n = normalize(vN);
@@ -127,7 +129,7 @@ export function createGround(TEX, cleanTex) {
         float mixer = smoothstep(-0.18, 0.18, nz.x + 0.25 * patch_);
         vec4 d1 = grain(vPos.xz / 2.7 + off[0], mixer);
         vec4 d2 = grain(vPos.zx / 19.0 + off[1], smoothstep(-0.12, 0.12, patch_));
-        vec4 d3 = grain(vPos.xz / 150.0 + off[2], smoothstep(-0.2, 0.2, w1.x));
+        vec4 d3 = texture2D(detail, vPos.xz / 150.0 + off[2]);
         float f1 = 1.0 - smoothstep(12.0, 70.0, dist), f2 = 1.0 - smoothstep(100.0, 600.0, dist), f3 = 1.0 - smoothstep(1500.0, 9000.0, dist);
 
         // limpio o sucio, con borde irregular como polvo barrido
@@ -155,7 +157,7 @@ export function createGround(TEX, cleanTex) {
 
         // marcas de impacto: hollín con rayos y centro al rojo que se enfría
         vec3 hot = vec3(0.0);
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < scorchN; i++) {
           vec4 s = scorch[i];
           if (s.z <= 0.0) continue;
           vec2 q = vPos.xz - s.xy; float r = length(q) / s.z;
@@ -174,20 +176,22 @@ export function createGround(TEX, cleanTex) {
         float back = pow(max(dot(v, sunDir), 0.0), 10.0) * 0.55;
         float lamp = max(dot(n, v), 0.0) * clamp(1.0 - dist / 45.0, 0.0, 1.0);
         vec3 col = base * (vec3(1.0, 0.965, 0.91) * sl * (2.1 + back) + vec3(0.035, 0.04, 0.052) * (0.6 + 0.4 * n.y) * (0.35 + day) + vec3(0.5, 0.48, 0.42) * lamp * (1.0 - 0.6 * day));
-        // brillo del suelo pulido
+        // brillo según la rugosidad: el polvo es mate; lo barrido, pulido a manchas
+        float rough = clamp(mix(0.95, 0.4, c) + (d1.b - 0.5) * 0.45 - fine * 0.25 * c + (d2.a - 0.5) * 0.3 * c, 0.2, 1.0);
         vec3 hv = normalize(sunDir + v);
-        float sp = max(dot(n, hv), 0.0);
-        col += c * sl * (pow(sp, 60.0) * 0.5 + pow(sp, 8.0) * 0.05);
+        float a2 = rough * rough * rough * rough, nh = max(dot(n, hv), 0.0), nv = max(dot(n, v), 0.05), dn = nh * nh * (a2 - 1.0) + 1.0;
+        float fr0 = 0.04 + 0.96 * pow(1.0 - max(dot(v, hv), 0.0), 5.0);
+        col += vec3(1.0, 0.965, 0.91) * sl * min(a2 / (dn * dn) * fr0 * 0.25 / nv, 3.0) * (0.35 + 0.65 * c);
         float gl = fract(sin(dot(floor((vPos.xz + 300.0) * 28.0), vec2(12.99, 78.23))) * 43758.5);
         col += step(0.9965, gl) * c * sl * f1 * pow(max(sin(gl * 90000.0 + dot(v, vec3(40.0, 23.0, 31.0))), 0.0), 6.0) * 3.0 * (1.0 - smoothstep(5.0, 22.0, dist));
 
         #if NUM_POINT_LIGHTS > 0
-          vec3 nv = normalize((viewMatrix * vec4(n, 0.0)).xyz);
+          vec3 nvw = normalize((viewMatrix * vec4(n, 0.0)).xyz);
           IncidentLight pl;
           #pragma unroll_loop_start
           for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
             getPointLightInfo(pointLights[i], vView, pl);
-            col += base * pl.color * max(dot(nv, pl.direction), 0.0) * 0.32;
+            col += base * pl.color * max(dot(nvw, pl.direction), 0.0) * 0.32;
           }
           #pragma unroll_loop_end
         #endif
@@ -281,7 +285,7 @@ export function createGround(TEX, cleanTex) {
     // ang: rumbo de quien pisa (0 = norte, que en local es -z)
     footprint: (x, z, ang) => stamp(x, z, Math.PI - ang, 0.27, boot),
     treadmark: (x, z, ang) => stamp(x, z, Math.PI - ang, 0.3, tread),
-    scorch(x, z, r) { uniforms.scorch.value[nextScorch++ % 10].set(x, z, r, 1); },
+    scorch(x, z, r) { uniforms.scorchN.value = Math.min(10, nextScorch + 1); uniforms.scorch.value[nextScorch++ % 10].set(x, z, r, 1); },
     cool(dt) { for (const s of uniforms.scorch.value) s.w = Math.max(0, s.w - dt * 0.14); },
   };
 }
