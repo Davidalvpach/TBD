@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { rng, noise3 } from './util.js';
 
 const TILES = [2.7, 19, 150]; // metros que cubre la textura de detalle en cada escala
+const NOISE_M = [40, 700]; // metros por celda del ruido calculado en la GPU (cerca y lejos)
 const TRAIL = 1024, TRAIL_M = 48; // mapa de huellas: 1024 px para 48 m
 
 // Relieve fino repetible: grano, piedrecitas y cráteres diminutos → normal + altura + tono
@@ -47,6 +48,7 @@ export function createGround(TEX, cleanTex) {
   const uniforms = {
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
     cleanTex: { value: cleanTex }, detail: { value: detailTexture() }, trailTex: { value: trailTex }, trailOff: { value: new THREE.Vector2() },
+    nOff: { value: NOISE_M.map(() => new THREE.Vector2()) }, octaves: { value: 6 },
     off: { value: TILES.map(() => new THREE.Vector2()) },
     sunDir: v3(), camPos: v3(), myPos: v3(), ringC: v3(), ringR: { value: 0 }, time: { value: 0 },
     siteC: v3(), siteR: { value: 0 }, evC: v3(), evR: { value: 0 },
@@ -75,19 +77,57 @@ export function createGround(TEX, cleanTex) {
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
       #include <shadowmask_pars_fragment>
-      uniform sampler2D cleanTex, detail, trailTex; uniform vec2 off[3]; uniform vec2 trailOff;
+      uniform sampler2D cleanTex, detail, trailTex; uniform vec2 off[3]; uniform vec2 nOff[2]; uniform int octaves; uniform vec2 trailOff;
       uniform vec3 sunDir, camPos, myPos, ringC, siteC, evC, scanC;
       uniform float ringR, time, siteR, evR, scanR, scanA;
       uniform vec4 scorch[10];
       varying vec3 vPos; varying vec3 vN; varying float vAlb; varying vec3 vView;
       float trailAt(vec2 p) { return texture2D(trailTex, p / ${TRAIL_M.toFixed(1)} + trailOff).r - 0.502; }
+      // Ruido de gradiente en 2D que se repite cada 256 celdas: x = valor, yz = pendiente
+      vec2 gdir(ivec2 c, uint s) {
+        uvec2 q = uvec2(c & 255);
+        uint h = q.x * 374761393u + q.y * 668265263u + s * 1274126177u;
+        h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+        float a = float(h & 1023u) * 0.00613592315;
+        return vec2(cos(a), sin(a));
+      }
+      vec3 gn(vec2 p, uint s) {
+        vec2 fl = floor(p), f = p - fl; ivec2 i = ivec2(fl);
+        vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+        vec2 ga = gdir(i, s), gb = gdir(i + ivec2(1, 0), s), gc = gdir(i + ivec2(0, 1), s), gd = gdir(i + ivec2(1, 1), s);
+        float a = dot(ga, f), b = dot(gb, f - vec2(1.0, 0.0)), c = dot(gc, f - vec2(0.0, 1.0)), d = dot(gd, f - vec2(1.0));
+        float k = a - b - c + d;
+        return vec3(a + u.x * (b - a) + u.y * (c - a) + u.x * u.y * k,
+          ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (u.yx * k + vec2(b, c) - a)) * 1.4;
+      }
+      // Textura de detalle sin repetición visible: mezcla dos lecturas según un ruido
+      vec4 grain(vec2 p, float m) {
+        vec4 a = texture2D(detail, p), b = texture2D(detail, -p.yx + vec2(0.37, 0.71));
+        return mix(a, vec4(1.004 - b.yx, b.zw), m);
+      }
       void main() {
         vec3 n = normalize(vN);
         vec3 toCam = camPos - vPos; float dist = length(toCam); vec3 v = toCam / dist;
         // grano del regolito a tres escalas
-        vec4 d1 = texture2D(detail, vPos.xz / ${TILES[0].toFixed(1)} + off[0]);
-        vec4 d2 = texture2D(detail, vPos.zx / ${TILES[1].toFixed(1)} + off[1]);
-        vec4 d3 = texture2D(detail, vPos.xz / ${TILES[2].toFixed(1)} + off[2]);
+        vec2 pn = vPos.xz / 40.0 + nOff[0], pf = vPos.xz / 700.0 + nOff[1];
+        // suma de octavas: ondas de 40 m hasta 1 m; las que no caben en un píxel se apagan
+        vec3 nz = vec3(0.0); float amp = 0.5, fr = 1.0, fine = 0.0;
+        float px = dist * 0.0022 / max(dot(n, v), 0.12);
+        for (int i = 0; i < octaves; i++) {
+          float w = 40.0 / fr, vis = 1.0 - smoothstep(0.15, 0.5, px / w);
+          if (vis <= 0.0) break;
+          vec3 q = gn(pn * fr, uint(i));
+          nz += vec3(q.x, q.yz * fr / 40.0) * amp * vis;
+          if (i > 2) fine += q.x * amp * 5.0 * vis;
+          amp *= 0.5; fr *= 2.0;
+        }
+        // manchas grandes deformadas por otro ruido: polvo de distinta edad
+        vec3 w1 = gn(pf, 20u);
+        float patch_ = gn(pf * 2.0 + w1.yz * 0.35, 21u).x * 0.6 + gn(pf * 6.0 + w1.zy * 0.5, 22u).x * 0.4;
+        float mixer = smoothstep(-0.18, 0.18, nz.x + 0.25 * patch_);
+        vec4 d1 = grain(vPos.xz / 2.7 + off[0], mixer);
+        vec4 d2 = grain(vPos.zx / 19.0 + off[1], smoothstep(-0.12, 0.12, patch_));
+        vec4 d3 = grain(vPos.xz / 150.0 + off[2], smoothstep(-0.2, 0.2, w1.x));
         float f1 = 1.0 - smoothstep(12.0, 70.0, dist), f2 = 1.0 - smoothstep(100.0, 600.0, dist), f3 = 1.0 - smoothstep(1500.0, 9000.0, dist);
 
         // limpio o sucio, con borde irregular como polvo barrido
@@ -95,10 +135,10 @@ export function createGround(TEX, cleanTex) {
         float c = 0.0;
         if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
           float raw = texture2D(cleanTex, uv).r;
-          c = smoothstep(0.34, 0.62, raw + ((d1.b - 0.5) * 0.55 * f1 + (d2.a - 0.5) * 0.35) * step(0.02, raw) * step(raw, 0.98));
+          c = smoothstep(0.34, 0.62, raw + ((d1.b - 0.5) * 0.4 * f1 + fine * 0.55) * step(0.02, raw) * step(raw, 0.98));
         }
 
-        vec2 g = (d1.xy - 0.502) * 1.25 * f1 * (1.0 - 0.55 * c) + (d2.yx - 0.502) * 1.0 * f2 * (1.0 - 0.45 * c) + (d3.xy - 0.502) * 0.7 * f3;
+        vec2 g = (d1.xy - 0.502) * 1.25 * f1 * (1.0 - 0.55 * c) + (d2.yx - 0.502) * 1.0 * f2 * (1.0 - 0.45 * c) + (d3.xy - 0.502) * 0.7 * f3 + nz.yz * 1.7 * (1.0 - 0.5 * c);
         // huellas y rodadas alrededor del jugador
         float td = length(vPos.xz - myPos.xz), tf = 1.0 - smoothstep(17.0, 22.0, td), tr = 0.0;
         if (tf > 0.0) {
@@ -108,8 +148,8 @@ export function createGround(TEX, cleanTex) {
         }
         n = normalize(n - vec3(g.x, 0.0, g.y));
 
-        float tone = vAlb * (1.0 + (d1.b - 0.5) * 0.55 * f1 + (d2.a - 0.5) * 0.5 * f2 + (d3.a - 0.5) * 0.55 * f3);
-        vec3 dirty = vec3(0.105, 0.098, 0.09) * tone;
+        float tone = vAlb * (1.0 + (d1.b - 0.5) * 0.55 * f1 + (d2.a - 0.5) * 0.5 * f2 + (d3.a - 0.5) * 0.3 * f3 + nz.x * 0.35 + patch_ * 0.42);
+        vec3 dirty = vec3(0.105, 0.098, 0.09) * tone * (vec3(1.0) + vec3(0.07, 0.0, -0.08) * patch_);
         vec3 clean = vec3(0.235, 0.245, 0.27) * (0.62 + 0.38 * tone);
         vec3 base = mix(dirty, clean, c) * (1.0 + min(tr, 0.0) * 0.9);
 
@@ -193,6 +233,7 @@ export function createGround(TEX, cleanTex) {
       const a = (acc[0] / T) % 1, b = (acc[1] / T) % 1;
       if (i === 1) uniforms.off.value[i].set(b, a); else uniforms.off.value[i].set(a, b);
     });
+    NOISE_M.forEach((T, i) => uniforms.nOff.value[i].set((acc[0] / T) % 256, (acc[1] / T) % 256));
     uniforms.trailOff.value.set((acc[0] / TRAIL_M) % 1, (acc[1] / TRAIL_M) % 1);
   }
   function shift(x, z, jump) {

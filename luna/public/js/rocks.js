@@ -17,10 +17,15 @@ function rockGeo(seed, detail) {
       const a = q() * 6.28, y = q() * 2 - 1, s = Math.sqrt(1 - y * y), d = v.x * Math.cos(a) * s + v.y * y + v.z * Math.sin(a) * s;
       if (d > 0.2) r = Math.min(r, (0.66 + q() * 0.25) / d); else q();
     }
-    r += noise3(v.x * 6, v.y * 6, v.z * 6, seed + 1) * 0.045;
+    // desgaste: varias octavas de ruido, de abolladuras a grano
+    for (let f = 3, a = 0.07; f < 30; f *= 2.1, a *= 0.55) r += noise3(v.x * f, v.y * f, v.z * f, seed + f) * a;
     p.setXYZ(i, v.x * r, v.y * r * 0.78, v.z * r);
   }
   g.computeVertexNormals();
+  // la geometría repite vértices: se promedian sus normales para que no se vean triángulos
+  const n = g.attributes.normal, sum = new Map(), key = (i) => [p.getX(i), p.getY(i), p.getZ(i)].map((c) => Math.round(c * 1e4)).join();
+  for (let i = 0; i < p.count; i++) { const k = key(i); sum.set(k, (sum.get(k) || new THREE.Vector3()).add(v.fromBufferAttribute(n, i))); }
+  for (let i = 0; i < p.count; i++) { v.copy(sum.get(key(i))).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
   return g;
 }
 const cache = new Map();
@@ -48,14 +53,14 @@ function sectorRocks(k) {
 }
 
 export function createRocks({ scene, toLocal, toLocalVec, worldAt }) {
-  const mat = matte(0x6f6a62, { roughness: 1, envMapIntensity: 0.35 });
+  const mat = matte(0x6f6a62, { roughness: 1, envMapIntensity: 0.7 });
   const mk = (seed, det, cap) => {
     const im = new THREE.InstancedMesh(rockGeo(seed, det), mat, cap);
     im.count = 0; im.frustumCulled = false; im.castShadow = im.receiveShadow = true;
     scene.add(im);
     return im;
   };
-  const big = [mk(3, 5, 700), mk(8, 5, 700), mk(14, 5, 700)], small = [mk(21, 1, 2500), mk(22, 1, 2500), mk(23, 1, 2500)];
+  const big = [mk(3, 9, 700), mk(8, 9, 700), mk(14, 9, 700)], small = [mk(21, 1, 2500), mk(22, 1, 2500), mk(23, 1, 2500)];
   const Y = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(), m4 = new THREE.Matrix4(), col = new THREE.Color();
   let solid = [];
   function rebuild(keys) {

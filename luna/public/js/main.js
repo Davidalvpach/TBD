@@ -109,7 +109,7 @@ const worldAt = (d, h) => [d[0] * (R + h), d[1] * (R + h), d[2] * (R + h)];
 let worker = null, building = false, buildId = 0, buildOrigin = null;
 try {
   worker = new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' });
-  worker.onmessage = (e) => (e.data.type === 'terrain' ? applyTerrain(e.data) : (drawBaseMap(e.data), orbit.setMap(e.data)));
+  worker.onmessage = (e) => applyTerrain(e.data);
   worker.onerror = () => { worker = null; building = false; };
 } catch { worker = null; }
 
@@ -1004,7 +1004,7 @@ function autoQuality(dt) {
   qT = qN = 0;
   if (fps > 34 || qLevel >= 3) return;
   qLevel++;
-  if (qLevel === 1) { renderer.setPixelRatio(1); resize(); }
+  if (qLevel === 1) { terrainMat.uniforms.octaves.value = 3; renderer.setPixelRatio(1); resize(); }
   if (qLevel === 2) { post.setSamples(0); sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   if (qLevel === 3) { renderer.setPixelRatio(0.7); resize(); }
 }
@@ -1031,8 +1031,12 @@ window.claude?.hot?.snapshot?.(() => ({ name: $('name').value }));
   $('dot').className = S.net.mode === 'online' ? 'on' : 'off';
   S.net.onClose(() => { $('dot').className = 'off'; $('netmode').textContent = 'Desconectado. Recarga la página.'; });
   S.net.send({ t: 'hello', token, name: $('name').value });
-  if (worker) worker.postMessage({ type: 'map', W: 1024, H: 512, minScale: 6000 });
-  else import('./terrain-build.js').then((m) => { const d = m.buildMap(1024, 512, 6000); drawBaseMap(d); orbit.setMap(d); });
+  // el mapa va en su propio hilo: tarda unos segundos y no debe frenar el terreno
+  if (worker) {
+    const w = new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' });
+    w.onmessage = (e) => { drawBaseMap(e.data); orbit.setMap(e.data); w.terminate(); };
+    w.postMessage({ type: 'map', W: 1024, H: 512, minScale: 6000 });
+  } else import('./terrain-build.js').then((m) => { const d = m.buildMap(512, 256, 12000); drawBaseMap(d); orbit.setMap(d); });
   if (new URLSearchParams(location.search).get('pago') === 'ok') toast('Pago recibido. Tu compra llegará en unos segundos.');
   step();
 })();

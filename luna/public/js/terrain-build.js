@@ -1,7 +1,7 @@
 // Construye la malla de terreno alrededor de un punto de la Luna.
 // Es una malla polar: anillos muy juntos cerca del jugador (35 cm) y cada vez
 // más separados hasta 40 km, así se ve el horizonte curvo real sin millones de vértices.
-import { R, frame, normalize, terrainHeight, mariaMask, latLonToDir } from '../shared/moon.js';
+import { mariaMask, R, frame, normalize, terrainHeight, albedo, latLonToDir } from '../shared/moon.js';
 
 export const SEG = 256;
 export const RINGS = 200;
@@ -50,12 +50,13 @@ export function buildTerrain(o) {
       const th = (2 * Math.PI * s) / SEG;
       const a = r * Math.cos(th), b = r * Math.sin(th);
       const d = normalize([ox + fr.e[0] * a + fr.n[0] * b, oy + fr.e[1] * a + fr.n[1] * b, oz + fr.e[2] * a + fr.n[2] * b]);
-      const h = terrainHeight(d[0], d[1], d[2], minScale);
+      const m = mariaMask(d[0], d[1], d[2]);
+      const h = terrainHeight(d[0], d[1], d[2], minScale, m);
       const rx = d[0] * (R + h) - ox, ry = d[1] * (R + h) - oy, rz = d[2] * (R + h) - oz;
       pos[v * 3] = rx * fr.e[0] + ry * fr.e[1] + rz * fr.e[2];
       pos[v * 3 + 1] = rx * fr.u[0] + ry * fr.u[1] + rz * fr.u[2];
       pos[v * 3 + 2] = -(rx * fr.n[0] + ry * fr.n[1] + rz * fr.n[2]);
-      alb[v] = 1 - 0.45 * mariaMask(d[0], d[1], d[2]);
+      alb[v] = albedo(d[0], d[1], d[2], m);
     }
   }
   // normales por vértice
@@ -84,8 +85,9 @@ export function buildMap(W = 256, H = 128, minScale = 5000) {
     for (let x = 0; x < W; x++) {
       const lat = 90 - ((y + 0.5) / H) * 180, lon = ((x + 0.5) / W) * 360 - 180;
       const d = latLonToDir(lat, lon);
-      hs[y * W + x] = terrainHeight(d[0], d[1], d[2], minScale);
-      ms[y * W + x] = mariaMask(d[0], d[1], d[2]);
+      const m = mariaMask(d[0], d[1], d[2]);
+      hs[y * W + x] = terrainHeight(d[0], d[1], d[2], minScale, m);
+      ms[y * W + x] = albedo(d[0], d[1], d[2], m);
     }
   const px = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++)
@@ -94,7 +96,7 @@ export function buildMap(W = 256, H = 128, minScale = 5000) {
       const dx = hs[y * W + ((x + 1) % W)] - hs[i];
       const dy = hs[Math.min(H - 1, y + 1) * W + x] - hs[i];
       const shade = Math.max(-0.25, Math.min(0.25, (dx - dy) / (1500 * (W / 256))));
-      const g = Math.max(0, Math.min(1, 0.62 - 0.3 * ms[i] + shade)) * 255;
+      const g = Math.max(0, Math.min(1, 0.6 * ms[i] + shade)) * 255;
       px[i * 4] = g; px[i * 4 + 1] = g * 0.98; px[i * 4 + 2] = g * 0.95; px[i * 4 + 3] = 255;
     }
   return { W, H, px };

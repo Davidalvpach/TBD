@@ -21,12 +21,13 @@ const hash = (x, y, z, s) => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-// Ruido de valor en 3D, entre -1 y 1. per: periodo, para texturas que se repiten.
+// Ruido de gradiente (Perlin) en 3D, entre -1 y 1. per: periodo, para texturas que se repiten.
+const G = [[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]];
 export function noise3(x, y, z, s = 0, per = 0) {
-  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
-  const f = (t) => t * t * (3 - 2 * t), u = f(x - X), v = f(y - Y), w = f(z - Z);
-  const p = per ? (a) => ((a % per) + per) % per : (a) => a;
-  const h = (a, b, c) => hash(p(X + a), p(Y + b), Z + c, s);
-  const l = (a, b, t) => a + (b - a) * t;
-  return l(l(l(h(0, 0, 0), h(1, 0, 0), u), l(h(0, 1, 0), h(1, 1, 0), u), v), l(l(h(0, 0, 1), h(1, 0, 1), u), l(h(0, 1, 1), h(1, 1, 1), u), v), w) * 2 - 1;
+  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), a = x - X, b = y - Y, c = z - Z;
+  const f = (t) => t * t * t * (t * (t * 6 - 15) + 10), u = f(a), v = f(b), w = f(c);
+  const p = per ? (q) => ((q % per) + per) % per : (q) => q;
+  const h = (i, j, k) => { const g = G[(hash(p(X + i), p(Y + j), Z + k, s) * 12) | 0]; return g[0] * (a - i) + g[1] * (b - j) + g[2] * (c - k); };
+  const l = (m, n, t) => m + (n - m) * t;
+  return Math.max(-1, Math.min(1, 1.35 * l(l(l(h(0, 0, 0), h(1, 0, 0), u), l(h(0, 1, 0), h(1, 1, 0), u), v), l(l(h(0, 0, 1), h(1, 0, 1), u), l(h(0, 1, 1), h(1, 1, 1), u), v), w)));
 }

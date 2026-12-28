@@ -198,75 +198,120 @@ function hash3(i, j, k, s) {
 
 const fade = (t) => t * t * (3 - 2 * t);
 
-function vnoise(x, y, z, s) {
-  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
-  const tx = fade(x - xi), ty = fade(y - yi), tz = fade(z - zi);
-  const c000 = hash3(xi, yi, zi, s), c100 = hash3(xi + 1, yi, zi, s);
-  const c010 = hash3(xi, yi + 1, zi, s), c110 = hash3(xi + 1, yi + 1, zi, s);
-  const c001 = hash3(xi, yi, zi + 1, s), c101 = hash3(xi + 1, yi, zi + 1, s);
-  const c011 = hash3(xi, yi + 1, zi + 1, s), c111 = hash3(xi + 1, yi + 1, zi + 1, s);
-  const x00 = c000 + (c100 - c000) * tx, x10 = c010 + (c110 - c010) * tx;
-  const x01 = c001 + (c101 - c001) * tx, x11 = c011 + (c111 - c011) * tx;
-  const y0 = x00 + (x10 - x00) * ty, y1 = x01 + (x11 - x01) * ty;
-  return (y0 + (y1 - y0) * tz) * 2 - 1;
+// Ruido de gradiente (Perlin) en 3D, entre -1 y 1 aproximadamente. A diferencia
+// del ruido de valor, no deja ver la cuadrícula.
+const GRAD = [[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]];
+const fade5 = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+function corner(i, j, k, s, x, y, z) {
+  const g = GRAD[(hash3(i, j, k, s) * 12) | 0];
+  return g[0] * x + g[1] * y + g[2] * z;
+}
+function gnoise(x, y, z, s) {
+  const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+  const a = x - i, b = y - j, c = z - k, u = fade5(a), v = fade5(b), w = fade5(c);
+  const x00 = corner(i, j, k, s, a, b, c), x10 = corner(i, j + 1, k, s, a, b - 1, c);
+  const x01 = corner(i, j, k + 1, s, a, b, c - 1), x11 = corner(i, j + 1, k + 1, s, a, b - 1, c - 1);
+  const y0 = x00 + (corner(i + 1, j, k, s, a - 1, b, c) - x00) * u, y1 = x10 + (corner(i + 1, j + 1, k, s, a - 1, b - 1, c) - x10) * u;
+  const y2 = x01 + (corner(i + 1, j, k + 1, s, a - 1, b, c - 1) - x01) * u, y3 = x11 + (corner(i + 1, j + 1, k + 1, s, a - 1, b - 1, c - 1) - x11) * u;
+  const z0 = y0 + (y1 - y0) * v, z1 = y2 + (y3 - y2) * v;
+  return (z0 + (z1 - z0) * w) * 1.25;
+}
+// Suma de octavas (fBm)
+function fbm(x, y, z, s, n) {
+  let v = 0, a = 0.5;
+  for (let o = 0; o < n; o++) { v += gnoise(x, y, z, s + o) * a; x *= 2.03; y *= 2.03; z *= 2.03; a *= 0.5; }
+  return v;
 }
 
-// [longitud de onda (m), amplitud (m)]
+// [longitud de onda (m), amplitud (m), crestas (0 = lomas suaves, 1 = cordilleras)]
 const OCTAVES = [
-  [60000, 1800], [16000, 700], [4000, 200], [1000, 55], [250, 12], [60, 2.5], [15, 0.5], [4, 0.1],
+  [60000, 650, 0.3], [16000, 420, 0.5], [4000, 210, 0.4], [1000, 58, 0.25], [250, 13, 0], [60, 2.8, 0], [15, 0.55, 0], [4, 0.11, 0],
 ];
-// [tamaño de celda (m), probabilidad de cráter]
+// [tamaño de celda (m), probabilidad de cráter, semilla]
 const CRATERS = [
-  [12000, 0.3], [2500, 0.4], [500, 0.45], [100, 0.5], [22, 0.5], [5, 0.55],
+  [330000, 0.6, 8], [110000, 0.6, 7], [38000, 0.5, 6], [12000, 0.3, 0], [2500, 0.4, 1], [500, 0.45, 2], [100, 0.5, 3], [22, 0.5, 4], [5, 0.55, 5],
 ];
+// un detalle entra poco a poco al acercarse, sin saltos
+const lod = (size, min) => (min <= 0 ? 1 : fade(Math.min(1, Math.max(0, size / min - 1))));
 
-// Mares lunares: zonas bajas, lisas y oscuras (0 = tierras altas, 1 = mar)
+// Mares lunares: zonas bajas, lisas y oscuras (0 = tierras altas, 1 = mar).
+// Un ruido deforma las coordenadas de otro para que las costas sean irregulares,
+// y hay más mares en la cara visible (+x), como en la Luna real.
 export function mariaMask(x, y, z) {
-  const px = x * R, py = y * R, pz = z * R;
-  const v = vnoise(px / 400000, py / 400000, pz / 400000, 11) + 0.5 * vnoise(px / 130000, py / 130000, pz / 130000, 12);
-  const t = Math.min(1, Math.max(0, (v - 0.05) / 0.35));
-  return t * t * (3 - 2 * t);
+  const a = x * 2.6, b = y * 2.6, c = z * 2.6;
+  const wx = fbm(a + 5.2, b, c, 20, 2), wy = fbm(a, b + 9.7, c, 24, 2), wz = fbm(a, b, c + 3.1, 28, 2);
+  const v = fbm(a + wx * 1.1, b + wy * 1.1, c + wz * 1.1, 32, 5) + 0.16 * x - 0.05;
+  return fade(Math.min(1, Math.max(0, v / 0.2)));
+}
+
+// Recorre los cráteres que tocan un punto: cb(distancia en radios, radio, celda, semilla, centro)
+function eachCrater(px, py, pz, [S, prob, seed], m, reach, cb) {
+  const cx = Math.floor(px / S), cy = Math.floor(py / S), cz = Math.floor(pz / S);
+  for (let dx = -1; dx <= 1; dx++)
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const ix = cx + dx, iy = cy + dy, iz = cz + dz;
+        // descartar celdas lejos de la superficie
+        const mx = (ix + 0.5) * S, my = (iy + 0.5) * S, mz = (iz + 0.5) * S;
+        const far = Math.sqrt(mx * mx + my * my + mz * mz) - R;
+        if (far > S * 1.2 || far < -S * 1.2) continue;
+        if (hash3(ix, iy, iz, 100 + seed) > prob * (S > 2000 ? 1 - 0.5 * m : 1)) continue;
+        let kx = (ix + hash3(ix, iy, iz, 200 + seed)) * S;
+        let ky = (iy + hash3(ix, iy, iz, 300 + seed)) * S;
+        let kz = (iz + hash3(ix, iy, iz, 400 + seed)) * S;
+        const kl = R / Math.sqrt(kx * kx + ky * ky + kz * kz);
+        kx *= kl; ky *= kl; kz *= kl;
+        const q = hash3(ix, iy, iz, 500 + seed);
+        const rr = S * (0.1 + 0.32 * q * q);
+        kx = px - kx; ky = py - ky; kz = pz - kz;
+        const d = Math.sqrt(kx * kx + ky * ky + kz * kz) / rr;
+        if (d < reach) cb(d, rr, hash3(ix, iy, iz, 600 + seed), kx, ky, kz);
+      }
 }
 
 // Altura del terreno en metros sobre el radio medio, para una dirección unitaria.
 // minScale: se ignoran detalles más pequeños (para el terreno lejano).
-export function terrainHeight(x, y, z, minScale = 0) {
+export function terrainHeight(x, y, z, minScale = 0, m = mariaMask(x, y, z)) {
   const px = x * R, py = y * R, pz = z * R;
-  const m = mariaMask(x, y, z);
-  let h = -900 * m;
-  const rough = 1 - 0.65 * m;
+  let h = -1100 * m;
+  const rough = 1 - 0.7 * m;
   for (let o = 0; o < OCTAVES.length; o++) {
-    const [w, amp] = OCTAVES[o];
-    if (w < minScale) break;
-    h += vnoise(px / w, py / w, pz / w, o) * amp * (o > 1 ? rough : 1);
+    const [w, amp, ridge] = OCTAVES[o];
+    if (w <= minScale) break;
+    const v = gnoise(px / w, py / w, pz / w, o);
+    const r = (1 - Math.abs(v)) ** 2 * 1.6 - 0.9; // cresta afilada donde el ruido cruza cero
+    const k = ridge * (1 - m);
+    h += (v + (r - v) * k) * amp * rough * lod(w, minScale);
   }
-  for (let s = 0; s < CRATERS.length; s++) {
-    const [S, prob] = CRATERS[s];
-    if (S * 0.5 < minScale) break;
-    const cx = Math.floor(px / S), cy = Math.floor(py / S), cz = Math.floor(pz / S);
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dz = -1; dz <= 1; dz++) {
-          const ix = cx + dx, iy = cy + dy, iz = cz + dz;
-          // descartar celdas lejos de la superficie
-          const mx = (ix + 0.5) * S, my = (iy + 0.5) * S, mz = (iz + 0.5) * S;
-          if (Math.abs(Math.hypot(mx, my, mz) - R) > S * 1.2) continue;
-          if (hash3(ix, iy, iz, 100 + s) > prob * (s < 2 ? 1 - 0.4 * m : 1)) continue;
-          let kx = (ix + hash3(ix, iy, iz, 200 + s)) * S;
-          let ky = (iy + hash3(ix, iy, iz, 300 + s)) * S;
-          let kz = (iz + hash3(ix, iy, iz, 400 + s)) * S;
-          const kl = R / Math.hypot(kx, ky, kz);
-          kx *= kl; ky *= kl; kz *= kl;
-          const rr = S * (0.12 + 0.3 * hash3(ix, iy, iz, 500 + s));
-          const d = Math.hypot(px - kx, py - ky, pz - kz) / rr;
-          if (d > 1.6) continue;
-          const depth = rr * (S > 2000 ? 0.1 : 0.2);
-          const bowl = d < 1 ? d * d - 1 : 0;
-          const q = (d - 1) / 0.22;
-          h += depth * (bowl + 0.22 * Math.exp(-q * q));
-        }
+  for (const C of CRATERS) {
+    const S = C[0], fadeIn = lod(S * 0.5, minScale);
+    if (!fadeIn) break;
+    eachCrater(px, py, pz, C, m, 2, (d0, rr, age, dx, dy, dz) => {
+      // borde irregular: el ruido estira o encoge el radio según el lado
+      const f = 1.6 / rr;
+      const d = d0 * (1 + 0.16 * gnoise(dx * f + age * 90, dy * f, dz * f, 40));
+      if (d > 1.7) return;
+      const depth = rr * (S > 100000 ? 0.05 : S > 30000 ? 0.07 : S > 2000 ? 0.1 : 0.2) * (0.45 + 0.55 * age); // los viejos, más gastados
+      let bowl = d < 1 ? d * d - 1 : 0;
+      if (S > 2000 && d < 1) { bowl = Math.max(bowl, -0.72); if (d < 0.22) bowl += 0.3 * fade(1 - d / 0.22); } // fondo plano y pico central
+      const q = (d - 1) / (d < 1 ? 0.16 : 0.3);
+      h += depth * fadeIn * (bowl + 0.24 * Math.exp(-q * q));
+    });
   }
   return h;
+}
+
+// Claridad del suelo (1 = normal): mares oscuros, manchas y rayos de los cráteres jóvenes
+export function albedo(x, y, z, m = mariaMask(x, y, z)) {
+  const px = x * R, py = y * R, pz = z * R;
+  let a = 1 - 0.48 * m + 0.22 * fbm(x * 14, y * 14, z * 14, 50, 3);
+  eachCrater(px, py, pz, CRATERS[1], 0, 7, (d, rr, age, dx, dy, dz) => {
+    if (age < 0.72) return;
+    const l = Math.hypot(dx, dy, dz) || 1;
+    const ray = Math.max(0, gnoise((dx / l) * 5 + age * 70, (dy / l) * 5, (dz / l) * 5, 60)) ** 1.5 * 2.4 * (0.7 + 0.6 * gnoise(dx / rr * 2, dy / rr * 2, dz / rr * 2, 61));
+    a += (d < 1.15 ? 0.3 : 0.55 * ray * (1 - d / 7) ** 1.5);
+  });
+  return Math.max(0.35, Math.min(1.5, a));
 }
 
 // Lugares reales de la Luna (el relieve es procedural, las coordenadas son reales)

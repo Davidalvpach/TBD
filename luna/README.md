@@ -74,9 +74,13 @@ sola en "modo sin conexión" con la misma lógica y guarda en el navegador.
   celdas de ~1 m: unos **45 billones de celdas**.
 - **Sectores de 64 × 64 celdas**: solo se guardan los que alguien limpió, con un
   bit por celda (512 bytes por sector). La Luna sin tocar no ocupa nada.
-- **Relieve procedural**: el terreno (mares, colinas y cráteres de 5 m a 5 km)
+- **Relieve procedural**: el terreno (mares, colinas y cráteres de 1 m a más de 100 km)
   sale de una fórmula determinista, así todos ven la misma Luna sin descargarla.
   Las coordenadas de los lugares (Apolo 11, Tycho, el Polo Sur…) son reales; el relieve no.
+- **Ruido procedural**: gradiente (Perlin) en varias octavas. Con crestas para las
+  cordilleras, con coordenadas deformadas para las costas de los mares y con cráteres de
+  bordes irregulares, fondo plano, pico central y rayos. En la GPU, otro ruido rompe la
+  repetición del suelo de cerca y varía su relieve y su color.
 - **Malla polar**: alrededor del jugador se dibuja una malla con vértices cada
   35 cm cerca y cada vez más separados hasta 40 km, así se ve el horizonte curvo de verdad.
 - **Origen flotante**: la GPU trabaja con números de 32 bits, que no aguantan
