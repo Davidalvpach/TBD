@@ -16,6 +16,9 @@ export function solar() {
   return S;
 }
 
+// painted halo that sits behind a star of radius 1, so anything in front of the star hides it
+export const corona = () => { const m = basic('#ffffff', { transparent: true, depthWrite: false, fog: false, map: tex(512, 512, (c) => { const g = c.createRadialGradient(256, 256, 0, 256, 256, 256); g.addColorStop(0, 'rgba(255,190,80,1)'); g.addColorStop(0.55, 'rgba(255,180,70,.9)'); g.addColorStop(0.68, 'rgba(255,150,50,.4)'); g.addColorStop(1, 'rgba(255,120,30,0)'); c.fillStyle = g; c.fillRect(0, 0, 512, 512); }) }); return mesh(new THREE.PlaneGeometry(3.5, 3.5), m, 0, 0, -0.2, new THREE.Group(), false); };
+
 const haze = (o, S, L) => { L.key.color.set(o.night ? '#8fa8ff' : '#ffe0b0'); L.key.intensity = o.ki ?? 3.4; };
 const disc = (PR) => { const b = mesh(new THREE.SphereGeometry(1, 40, 28), basic('#fff6d8'), 0, 0, 0, PR, false); return b; };
 

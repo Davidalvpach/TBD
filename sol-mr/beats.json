@@ -133,48 +133,52 @@
  ],
  "sections": [
   {
-   "name": "morning",
+   "name": "hook",
    "beat": 0.0
   },
   {
-   "name": "x2",
-   "beat": 5.19
+   "name": "count",
+   "beat": 2.59
+  },
+  {
+   "name": "alone",
+   "beat": 5.56
   },
   {
    "name": "white",
-   "beat": 17.59
+   "beat": 18.59
   },
   {
    "name": "first",
-   "beat": 24.69
+   "beat": 25.69
   },
   {
    "name": "day3",
-   "beat": 35.68
+   "beat": 36.68
   },
   {
    "name": "weeks",
-   "beat": 42.96
+   "beat": 43.96
   },
   {
    "name": "months",
-   "beat": 49.2
+   "beat": 50.2
   },
   {
    "name": "last",
-   "beat": 54.32
+   "beat": 55.32
   },
   {
    "name": "dark",
-   "beat": 69.01
+   "beat": 70.01
   },
   {
    "name": "centuries",
-   "beat": 70.49
+   "beat": 71.49
   },
   {
    "name": "ask",
-   "beat": 90.25
+   "beat": 91.25
   }
  ],
  "source": "audio/score.py (synthesized on this grid)",

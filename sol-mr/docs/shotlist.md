@@ -5,18 +5,20 @@ running clock plus ten little people (8,000 million) that go out as the story mo
 
 | s | Picture |
 |---|---|
-| 0.0 | Nico looks at a normal Sun; 3.1 it doubles, old outline inside, x2 |
-| 4.8 | MINUTO 1-8: a normal walk; light wave travels to Earth |
-| 9.0 | White-out; two suns side by side, x2 wide, x4 energy |
-| 14.8 | DIA 1: Nico sweats, road crew, stroller and grandmother, fan |
-| 21.4 | DIA 3: city goes dark, the air conditioner dies |
-| 25.6 | SEMANAS: corn withers, people walk past POLO NORTE 7,800 km, paths to the pole |
-| 29.3 | MESES: closed street, one chair, a newspaper blows by |
-| 32.4 | ANOS: hatch, cutaway bunker with four people, cans run out, machine fails |
-| 39.7 | Empty shelter, three lamps go out one by one, 0 HUMANOS |
-| 42.3 | SIGLOS: seas boil off, ship on the dry seabed, microbes in rock |
-| 46.9 | Imposible? The Sun grows slowly, 1,000,000,000 years |
-| 54.1 | Normal blue sky, phone: A QUIEN LLAMAS? |
+| 0.0 | Giant Sun already filling the frame behind the city, Nico with his hands on his head; 0.5 it swells |
+| 1.5 | Nico's face in orange light, the count falls from 8,000,000,000 to 1 |
+| 3.2 | One person left on cracked ground under the Sun |
+| 5.4 | 8 MINUTOS ANTES: a normal walk, MINUTO 1-8; light wave travels to Earth |
+| 9.6 | White-out; two suns side by side, x2 wide, x4 energy |
+| 15.4 | DIA 1: Nico sweats, road crew, stroller and grandmother, fan |
+| 22.0 | DIA 3: city goes dark, the air conditioner dies |
+| 26.2 | SEMANAS: corn withers, people walk past POLO NORTE 7,800 km, paths to the pole |
+| 29.9 | MESES: closed street, one chair, a newspaper blows by |
+| 33.0 | ANOS: hatch, cutaway bunker with four people, cans run out, machine fails |
+| 40.3 | Empty shelter, three lamps go out one by one, 0 HUMANOS |
+| 42.9 | SIGLOS: seas boil off, ship on the dry seabed, microbes in rock |
+| 47.5 | Imposible? The Sun grows slowly, 1,000,000,000 years |
+| 54.7 | Normal blue sky, phone: A QUIEN LLAMAS? |
 
 Facts: light takes about 8 min 20 s from Sun to Earth. Twice the radius at the same temperature gives 4x the energy.
 Outdoor workers, babies and older adults are among the most exposed to extreme heat. Microbes live kilometres down in

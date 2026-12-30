@@ -27,7 +27,7 @@ def chord(c, k, L, pad=.0, key=.0, cut=1400, bs=.0):
 # picture landmarks: the narrator's words, in seconds
 W = json.loads((FILM/"words.js").read_text().split("=", 1)[1].rstrip().rstrip(";"))
 def at(w, n=0): return [x[1] for x in W if "".join(c for c in x[0].lower() if c.isalnum()) == w][n]
-DOS, LOS, ES, LLEG, Y, BLANCO, DOB, CUA, PRIM, DIA, LUZ, AHORA, AIRE, SEM, MILL, POLOS, MES, ULT, HASTA, FALLA, UN, HUM, SIG, OCE, MIC, IMP, PERO, NOS, MIL, SI, ASK = (at(*w) for w in [("dos",), ("los",), ("es",), ("llegar",), ("y", 1), ("blanco",), ("doble",), ("cuatro",), ("los", 1), ("día",), ("luz", 1), ("ahora",), ("aire", 1), ("semanas",), ("millones",), ("polos",), ("meses",), ("últimos",), ("hasta",), ("falla",), ("día", 1), ("humano",), ("siglos",), ("océano",), ("microbios",), ("imposible",), ("pero",), ("nos",), ("mil",), ("si",), ("quién",)])
+TEND, Y0, LOS, ES, LLEG, Y, BLANCO, DOB, CUA, PRIM, DIA, LUZ, AHORA, AIRE, SEM, MILL, POLOS, MES, ULT, HASTA, FALLA, UN, HUM, SIG, OCE, MIC, IMP, PERO, NOS, MIL, SI, ASK = (at(*w) for w in [("tendrías",), ("y",), ("los",), ("es",), ("llegar",), ("y", 1), ("blanco",), ("doble", 1), ("cuatro",), ("los", 1), ("día",), ("luz", 1), ("ahora",), ("aire", 1), ("semanas",), ("millones",), ("polos",), ("meses",), ("últimos",), ("hasta",), ("falla",), ("día", 1), ("humano", 1), ("siglos",), ("océano",), ("microbios",), ("imposible",), ("pero",), ("nos",), ("mil",), ("si", 1), ("quién",)])
 def clock(k0, k1, lvl):
     """tick, bass pulse and strings; lvl 1..6 adds a layer each day"""
     prog = ["Am", "F", "Dm", "E"]
@@ -43,10 +43,11 @@ def clock(k0, k1, lvl):
         mus.add(ks_pluck(hz([ns[0], ns[2], ns[1], ns[3]][i % 4]), .35, .5, .1), k+.5, .16+.015*lvl, .3*(-1)**i)
         if i % 2 == 0 and k + 1 < k1: mus.add(pad_chord(ns, min(2, k1-k)*BEAT+.2, 500+260*lvl, attack=.12, release=.3), k, .07+.013*lvl)
         k += 1
-# an ordinary morning, then a swell when the Sun does it
-chord("C", 0, 3.6, pad=.12, key=.18, cut=1500, bs=.25)
-for d, n in [(0, "E5"), (1.2, "G5"), (2.4, "C6")]: mus.add(bell(n, 1.6), d, .08, .3)
-mus.add(pad_chord(["G#3", "D4", "F4", "B4"], LOS-DOS, 2200, attack=.02, release=.3), b(DOS), .22); fx.add(sub_drop(1.2), 0, .4, at=DOS)
+# the hook: full weight on frame one, a pulse while the count falls, then one bell for the one who is left
+kick_(0, .6); mus.add(pad_chord(["A2","E3","A3","C4","F4"], TEND+.1, 2600, attack=.005, release=.3), 0, .3); bass.add(bass_note("A2", 1.3, 420), 0, .45)
+for i in range(5): kick_(b(TEND+i*(Y0-TEND)/5), .5, i % 2 == 1)
+mus.add(pad_chord(["G#3","D4","F4","B4"], Y0-TEND, 1700, attack=.05, release=.2), b(TEND), .16)
+mus.add(pad_chord(["A2","E3"], LOS-Y0-.1, 500, attack=.05, release=.4), b(Y0), .19); mus.add(bell("E5", 2.2), b(Y0-.05), .12); mus.add(bell("C5", 2.0), b(Y0+.85), .1)
 # eight easy minutes: a stroll in C
 k = b(LOS)
 for i, c in enumerate(["C", "F", "C", "G"]): 
@@ -89,5 +90,5 @@ bed = drums.x*.8 + bass.x*pump*.75 + mus.x*pump*.9 + fx.x + wet
 bed = np.stack([filt(ch, "highpass", 28) for ch in bed])[:, :N]; bed = np.tanh(bed*1.1); bed *= .5/np.abs(bed).max(); f = int(.5*SR); bed[:, -f:] *= np.linspace(1, 0, f)
 sf.write(HERE/"music.wav", bed.T, SR, subtype="PCM_24")
 P = .6
-g = {"bpm": BPM, "period": P, "offset": 0, "beats": [round(P*i, 5) for i in range(100)], "downbeats": [round(P*i, 5) for i in range(0, 100, 4)], "sections": [{"name": n, "beat": round(b(x), 2)} for n, x in (("morning", 0), ("x2", DOS), ("white", BLANCO), ("first", PRIM), ("day3", DIA), ("weeks", SEM), ("months", MES), ("last", ULT), ("dark", HUM), ("centuries", SIG), ("ask", SI))], "source": "audio/score.py (synthesized on this grid)", "duration": DUR}
+g = {"bpm": BPM, "period": P, "offset": 0, "beats": [round(P*i, 5) for i in range(100)], "downbeats": [round(P*i, 5) for i in range(0, 100, 4)], "sections": [{"name": n, "beat": round(b(x), 2)} for n, x in (("hook", 0), ("count", TEND), ("alone", Y0), ("white", BLANCO), ("first", PRIM), ("day3", DIA), ("weeks", SEM), ("months", MES), ("last", ULT), ("dark", HUM), ("centuries", SIG), ("ask", SI))], "source": "audio/score.py (synthesized on this grid)", "duration": DUR}
 print("ok", bed.shape[1]/SR); (FILM/"beats.json").write_text(json.dumps(g, indent=1))
