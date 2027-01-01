@@ -7,3 +7,5 @@
 3. Tercera pasada (sonido): golpes y barridos tapaban "luz", "ti" e "Y que"; bajados.
 
 Los primeros 3 segundos se revisaron cuadro por cuadro: imagen nueva en 0, 0.8, 1.4, 2.3 y 2.5 s.
+
+4. Cuarta pasada: la toma de la feria duraba 5 s casi sin cambios. Ahora hay acercamiento (17 AÑOS) y festejo.
