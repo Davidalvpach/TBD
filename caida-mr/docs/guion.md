@@ -1,4 +1,4 @@
-# ¿Sobrevivirías si cayeras de un avión sin paracaídas? (borrador, falta aprobar)
+# ¿Sobrevivirías si cayeras de un avión sin paracaídas?
 
 Acabas de caer de un avión. Y en tu mochila no hay paracaídas. Hay calcetines.
 Te quedan unos dos minutos y medio.

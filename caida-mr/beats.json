@@ -97,7 +97,10 @@
   54.6,
   55.2,
   55.8,
-  56.4
+  56.4,
+  57.0,
+  57.6,
+  58.2
  ],
  "downbeats": [
   0.0,
@@ -123,7 +126,8 @@
   48.0,
   50.4,
   52.8,
-  55.2
+  55.2,
+  57.6
  ],
  "sections": [
   {
@@ -131,42 +135,47 @@
    "beat": 0.0
   },
   {
-   "name": "17h",
-   "beat": 9.42
+   "name": "clock",
+   "beat": 8.53
   },
   {
-   "name": "24h",
-   "beat": 17.65
+   "name": "air",
+   "beat": 12.11
   },
   {
-   "name": "day2",
-   "beat": 24.6
+   "name": "awake",
+   "beat": 22.42
   },
   {
-   "name": "day3",
-   "beat": 34.46
+   "name": "good",
+   "beat": 23.92
   },
   {
-   "name": "day4",
-   "beat": 43.29
+   "name": "bad",
+   "beat": 31.91
   },
   {
-   "name": "true",
-   "beat": 48.98
+   "name": "landings",
+   "beat": 35.17
   },
   {
-   "name": "record",
-   "beat": 73.71
+   "name": "1944",
+   "beat": 49.13
   },
   {
-   "name": "sleep",
-   "beat": 79.69
+   "name": "1972",
+   "beat": 68.64
+  },
+  {
+   "name": "sprint",
+   "beat": 85.12
   },
   {
    "name": "ask",
-   "beat": 86.72
+   "beat": 89.58
   }
  ],
  "source": "audio/score.py (synthesized on this grid)",
- "duration": 57.1
+ "duration": 59.3,
+ "energy": []
 }
